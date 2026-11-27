@@ -4,7 +4,7 @@ import time
 from datetime import datetime
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QPainterPath, QPen, QRadialGradient
+from PySide6.QtGui import QFontMetricsF, QPainterPath, QPen, QRadialGradient
 
 from ..llm import MONTHS, WEEKDAYS
 from ..sensors import human_speed
@@ -144,9 +144,11 @@ class ClockWidget(HudWindow):
         a = self.alpha
         now = datetime.now()
         S.panel(p, r, alpha=a)
-        S.glow_text(p, QRectF(16, 14, 170, 60), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                    now.strftime("%H:%M"), S.font(54, bold=True), alpha=a)
-        S.text(p, QRectF(176, 40, 60, 30), now.strftime(":%S"), px=22, color=S.CYAN, alpha=220 * a)
+        big = S.font(54, bold=True)
+        hhmm = now.strftime("%H:%M")
+        S.glow_text(p, QRectF(16, 14, 190, 60), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, hhmm, big, alpha=a)
+        sx = 16 + QFontMetricsF(big).horizontalAdvance(hhmm) + 4
+        S.text(p, QRectF(sx, 40, 60, 30), now.strftime(":%S"), px=22, color=S.CYAN, alpha=220 * a)
         date = f"{WEEKDAYS[now.weekday()]} · {now.day} {MONTHS[now.month - 1]} {now.year}".upper()
         S.text(p, QRectF(18, 76, r.width() - 36, 16), date, px=11, color=S.CYAN, alpha=220 * a)
         # секундная полоса
@@ -254,8 +256,10 @@ class NetWidget(HudWindow):
         ping = s.get("ping")
         S.header(p, r, self.title, f"пинг {ping:.0f} мс" if ping is not None else "нет связи", alpha=a,
                  accent=S.CYAN if ping is not None else S.RED)
-        S.text(p, QRectF(16, 30, 100, 18), "↓ " + human_speed(s.get("down", 0) or 0), px=13, bold=True, color=S.ICE, alpha=235 * a)
-        S.text(p, QRectF(118, 30, 100, 18), "↑ " + human_speed(s.get("up", 0) or 0), px=13, bold=True, color=S.CYAN, alpha=220 * a)
+        S.arrow(p, 16, 35, False, S.ICE, a)
+        S.text(p, QRectF(28, 30, 90, 18), human_speed(s.get("down", 0) or 0), px=13, bold=True, color=S.ICE, alpha=235 * a)
+        S.arrow(p, 120, 35, True, S.CYAN, a)
+        S.text(p, QRectF(132, 30, 86, 18), human_speed(s.get("up", 0) or 0), px=13, bold=True, color=S.CYAN, alpha=220 * a)
         if self.hub.sensors:
             hist = list(self.hub.sensors.hist["down"])
             S.sparkline(p, QRectF(16, 56, r.width() - 32, 34), hist, max(hist + [50_000]), S.CYAN, alpha=a)

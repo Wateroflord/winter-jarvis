@@ -242,6 +242,45 @@ def main(argv):
 def _smoke_finish(app, out):
     """Проверка в CI: приложение запустилось, HUD нарисовался, ошибок нет."""
     os.makedirs(out, exist_ok=True)
+    hotkey_ok = None
+    if app.hotkeys is not None and app.hotkeys.names:
+        # проверяем, что горячая клавиша доходит до Джарвиса: шлём то же сообщение, что и Windows
+        import ctypes
+        got = []
+        app.hotkeys.pressed.connect(got.append)
+        hid = next(i for i, n in app.hotkeys.names.items() if n == "listen")
+        ctypes.windll.user32.PostMessageW(app.hotkeys._hwnd, 0x0312, hid, 0)
+        for _ in range(20):
+            app.qapp.processEvents()
+            time.sleep(0.05)
+        hotkey_ok = got == ["listen"]
+        if not hotkey_ok:
+            ERRORS.append(f"горячая клавиша не дошла: {got}")
+    e2e = None
+    try:
+        # целиком: голос «Джарвис, сколько времени?» → микрофонная очередь → распознавание → команда → ответ
+        a = app.assistant
+        if a.ready_stt and a.ready_tts:
+            import numpy as np
+            audio, sr = a.tts.synth("Джарвис, сколько сейчас времени?")
+            f = audio.astype(np.float32) / 32768.0
+            n = int(len(f) * 16000 / sr)
+            f16 = np.interp(np.linspace(0, len(f) - 1, n), np.arange(len(f)), f).astype(np.float32)
+            replies = []
+            a.replied.connect(replies.append)
+            a.mic.phrases.put(f16)
+            for _ in range(200):
+                app.qapp.processEvents()
+                if replies:
+                    break
+                time.sleep(0.05)
+            e2e = {"heard": a.last_heard, "reply": replies[0] if replies else None}
+            if not replies or not replies[0].startswith("Сейчас"):
+                ERRORS.append(f"голосовая команда не сработала: {e2e}")
+        else:
+            e2e = "модели не успели загрузиться"
+    except Exception:  # noqa: BLE001
+        ERRORS.append(traceback.format_exc())
     try:
         app.hud.show_message("Джарвис, как там система?", app.sensors.describe())
         app.qapp.processEvents()
@@ -260,7 +299,9 @@ def _smoke_finish(app, out):
     rep = {"errors": ERRORS, "state": app.assistant.state, "detail": app.assistant.detail,
            "widgets_visible": [w for w, x in app.hud.widgets.items() if x.isVisible()],
            "mic_error": app.assistant.mic.error, "sensors": bool(app.sensors.snapshot),
-           "hotkeys_failed": app.hotkeys.failed if app.hotkeys else None, "media_ok": app.media.ok}
+           "hotkeys_failed": app.hotkeys.failed if app.hotkeys else None, "hotkey_delivered": hotkey_ok, "voice_command": e2e,
+           "media_ok": app.media.ok, "media": app.media.info, "apps": len(app.assistant.apps.index.entries),
+           "stt": [app.assistant.stt.loaded_name, app.assistant.stt.device], "tts": app.assistant.tts.voice_name}
     with open(os.path.join(out, "smoke.json"), "w", encoding="utf-8") as f:
         json.dump(rep, f, ensure_ascii=False, indent=1, default=str)
     app.qapp.exit(1 if ERRORS else 0)

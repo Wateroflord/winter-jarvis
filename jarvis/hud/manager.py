@@ -202,7 +202,7 @@ class HudManager(QObject):
         return s.geometry()
 
     def default_scale(self):
-        return max(0.8, min(2.2, self.screen_geo().height() / 1080))
+        return max(0.6, min(2.2, self.screen_geo().height() / 1080))
 
     def widget_on(self, wid):
         conf = self.layout.get(wid) or {}

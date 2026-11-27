@@ -74,13 +74,13 @@ def cut_rect_path(r: QRectF, cut=10.0):
     return p
 
 
-def panel(p: QPainter, r: QRectF, accent=CYAN, fill=78, cut=12.0, alpha=1.0):
+def panel(p: QPainter, r: QRectF, accent=CYAN, fill=125, cut=12.0, alpha=1.0):
     """Полупрозрачная панель со срезанными углами, свечением и уголками."""
     r = r.adjusted(2, 2, -2, -2)
     path = cut_rect_path(r, cut)
     g = QLinearGradient(r.topLeft(), r.bottomLeft())
     g.setColorAt(0, col(fill * alpha, BG))
-    g.setColorAt(1, col(fill * 0.6 * alpha, BG))
+    g.setColorAt(1, col(fill * 0.72 * alpha, BG))
     p.fillPath(path, g)
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.setPen(QPen(col(38 * alpha, accent), 4))
@@ -215,3 +215,22 @@ def sparkline(p: QPainter, r: QRectF, values, maxv=None, color=CYAN, alpha=1.0):
     p.drawPath(path)
     p.setPen(QPen(col(40 * alpha, color), 1, Qt.PenStyle.DotLine))
     p.drawLine(QPointF(r.left(), r.top()), QPointF(r.right(), r.top()))
+
+
+def arrow(p: QPainter, x: float, y: float, up: bool, color=ICE, alpha=1.0, size=7.0):
+    """Маленькая стрелка ▲/▼ (рисуем сами: в шрифте может не быть такого символа)."""
+    path = QPainterPath()
+    h = size * 0.9
+    if up:
+        path.moveTo(x, y + h)
+        path.lineTo(x + size / 2, y)
+        path.lineTo(x + size, y + h)
+    else:
+        path.moveTo(x, y)
+        path.lineTo(x + size / 2, y + h)
+        path.lineTo(x + size, y)
+    path.closeSubpath()
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(col(230 * alpha, color))
+    p.drawPath(path)
+    p.setBrush(Qt.BrushStyle.NoBrush)

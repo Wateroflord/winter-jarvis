@@ -1,4 +1,6 @@
 """Глобальные горячие клавиши Windows (работают, даже когда открыта игра)."""
+import time
+
 from PySide6.QtCore import QAbstractNativeEventFilter, QObject, Signal
 from PySide6.QtWidgets import QWidget
 
@@ -16,11 +18,29 @@ class _Filter(QAbstractNativeEventFilter):
             if et == b"windows_generic_MSG":
                 hid = winapi.hotkey_id_from_msg(int(message))
                 if hid is not None and hid in self.owner.names:
-                    self.owner.pressed.emit(self.owner.names[hid])
+                    self.owner.fire(hid)
                     return True, 0
         except Exception:  # noqa: BLE001
             pass
         return False, 0
+
+
+class _Host(QWidget):
+    """Невидимое окно — получатель WM_HOTKEY (запасной путь, если фильтр не сработал)."""
+
+    def __init__(self, owner):
+        super().__init__()
+        self.owner = owner
+
+    def nativeEvent(self, event_type, message):
+        try:
+            hid = winapi.hotkey_id_from_msg(int(message))
+            if hid is not None and hid in self.owner.names:
+                self.owner.fire(hid)
+                return True, 0
+        except Exception:  # noqa: BLE001
+            pass
+        return super().nativeEvent(event_type, message)
 
 
 class Hotkeys(QObject):
@@ -30,10 +50,18 @@ class Hotkeys(QObject):
         super().__init__()
         self.names = {}
         self.failed = []
-        self._host = QWidget()           # невидимое окно-получатель сообщений WM_HOTKEY
+        self._last = {}
+        self._host = _Host(self)         # невидимое окно-получатель сообщений WM_HOTKEY
         self._hwnd = int(self._host.winId())
         self._filter = _Filter(self)
         app.installNativeEventFilter(self._filter)
+
+    def fire(self, hid):
+        now = time.time()
+        if now - self._last.get(hid, 0) < 0.3:
+            return
+        self._last[hid] = now
+        self.pressed.emit(self.names[hid])
 
     def register(self, mapping: dict):
         """mapping: имя → «Ctrl+Alt+J»."""

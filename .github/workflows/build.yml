@@ -77,7 +77,7 @@ jobs:
             --collect-all faster_whisper --collect-all ctranslate2 --collect-all piper --collect-all onnxruntime `
             --collect-all winrt --collect-all pycaw --collect-submodules comtypes --hidden-import pynvml `
             --collect-submodules jarvis `
-            --exclude-module tkinter --exclude-module matplotlib --exclude-module IPython 2>&1 | Tee-Object pyinstaller.txt | Select-Object -Last 30
+            --exclude-module tkinter --exclude-module matplotlib --exclude-module IPython --exclude-module comtypes.test --exclude-module piper.train 2>&1 | Tee-Object pyinstaller.txt | Select-Object -Last 30
           if (-not (Test-Path dist/Jarvis/Jarvis.exe)) { echo "::error title=pyinstaller::нет Jarvis.exe"; exit 1 }
           "{0:N0} MB" -f ((Get-ChildItem dist/Jarvis -Recurse | Measure-Object Length -Sum).Sum / 1MB)
       - name: Self-test exe (импорт, HUD, голос → распознавание)
@@ -93,7 +93,7 @@ jobs:
         run: |
           $out = "$pwd\report\smoke"
           $env:JARVIS_HOME = "$env:RUNNER_TEMP\jarvis-smoke"
-          $p = Start-Process dist\Jarvis\Jarvis.exe -ArgumentList "--smoke", "25", "`"$out`"" -PassThru
+          $p = Start-Process dist\Jarvis\Jarvis.exe -ArgumentList "--smoke", "40", "`"$out`"" -PassThru
           if (-not $p.WaitForExit(240000)) { $p.Kill(); echo "::error title=smoke::exe не закрылся"; exit 1 }
           Get-Content "$out\smoke.json" -ErrorAction SilentlyContinue
           Get-Content "$env:JARVIS_HOME\jarvis.log" -ErrorAction SilentlyContinue | Select-Object -Last 40
