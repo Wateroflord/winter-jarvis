@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+jarvis/_build.py
+assets/fonts/*.ttf
+report/
+selftest*/
+.venv/

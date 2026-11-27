@@ -1,0 +1,154 @@
+# Сборка Джарвиса: тесты → Jarvis.exe (PyInstaller) → самопроверка exe на Windows → установщик → релиз build-N.
+# Отчёт самопроверки (картинки HUD, json) кладётся в ветку ci-report.
+name: Build Jarvis
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'README.md'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Выпустить релиз (выключи, чтобы только проверить сборку)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Tests (логика без Windows)
+        run: |
+          pip install -q pytest numpy psutil requests
+          python -m pytest -q tests
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env:
+      BUILD_NO: ${{ github.run_number }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+          if ($LASTEXITCODE -ne 0) { echo "::error title=pip::не установились зависимости"; exit 1 }
+          pip freeze > pip-freeze.txt
+          "BUILD = $env:BUILD_NO" | Out-File -Encoding utf8 jarvis/_build.py
+      - name: Font Exo 2 (OFL)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          New-Item -ItemType Directory -Force assets/fonts | Out-Null
+          Invoke-WebRequest "https://github.com/google/fonts/raw/main/ofl/exo2/Exo2%5Bwght%5D.ttf" -OutFile assets/fonts/Exo2.ttf
+          Invoke-WebRequest "https://github.com/google/fonts/raw/main/ofl/exo2/OFL.txt" -OutFile assets/fonts/OFL.txt
+      - name: Self-test from sources
+        shell: pwsh
+        run: |
+          python main.py --selftest report/selftest-src --no-models
+          $code = $LASTEXITCODE
+          Get-Content report/selftest-src/selftest.json -ErrorAction SilentlyContinue
+          if ($code -ne 0) { echo "::error title=selftest::самопроверка из исходников не прошла"; exit 1 }
+      - name: PyInstaller
+        shell: pwsh
+        run: |
+          pyinstaller main.py --name Jarvis --noconfirm --windowed --icon assets/icon/icon.ico `
+            --add-data "assets;assets" `
+            --collect-all faster_whisper --collect-all ctranslate2 --collect-all piper --collect-all onnxruntime `
+            --collect-all winrt --collect-all pycaw --collect-submodules comtypes --hidden-import pynvml `
+            --collect-submodules jarvis `
+            --exclude-module tkinter --exclude-module matplotlib --exclude-module IPython 2>&1 | Tee-Object pyinstaller.txt | Select-Object -Last 30
+          if (-not (Test-Path dist/Jarvis/Jarvis.exe)) { echo "::error title=pyinstaller::нет Jarvis.exe"; exit 1 }
+          "{0:N0} MB" -f ((Get-ChildItem dist/Jarvis -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+      - name: Self-test exe (импорт, HUD, голос → распознавание)
+        shell: pwsh
+        run: |
+          $out = "$pwd\report\selftest"
+          $p = Start-Process dist\Jarvis\Jarvis.exe -ArgumentList "--selftest", "`"$out`"" -PassThru
+          if (-not $p.WaitForExit(900000)) { $p.Kill(); echo "::error title=selftest::exe завис"; exit 1 }
+          Get-Content "$out\selftest.json" -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { echo "::error title=selftest::самопроверка exe не прошла (код $($p.ExitCode))"; exit 1 }
+      - name: Smoke test exe (настоящее окно, трей, горячие клавиши)
+        shell: pwsh
+        run: |
+          $out = "$pwd\report\smoke"
+          $env:JARVIS_HOME = "$env:RUNNER_TEMP\jarvis-smoke"
+          $p = Start-Process dist\Jarvis\Jarvis.exe -ArgumentList "--smoke", "25", "`"$out`"" -PassThru
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); echo "::error title=smoke::exe не закрылся"; exit 1 }
+          Get-Content "$out\smoke.json" -ErrorAction SilentlyContinue
+          Get-Content "$env:JARVIS_HOME\jarvis.log" -ErrorAction SilentlyContinue | Select-Object -Last 40
+          Copy-Item "$env:JARVIS_HOME\jarvis.log" "$out\jarvis.log" -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { echo "::error title=smoke::запуск exe с ошибками (код $($p.ExitCode))"; exit 1 }
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc installer\jarvis.iss
+          if ($LASTEXITCODE -ne 0) { echo "::error title=installer::Inno Setup failed"; exit 1 }
+          Get-Item dist\Jarvis-Setup.exe | Select-Object Name, Length
+      - name: Report → branch ci-report
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p report
+          cp pip-freeze.txt pyinstaller.txt report/ 2>/dev/null || true
+          echo "build ${{ github.run_number }} · ${{ github.sha }} · $(date -u +%FT%TZ)" > report/BUILD.txt
+          cd report
+          git init -q -b ci-report
+          git config user.name "jarvis-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git commit -qm "report build ${{ github.run_number }}"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" ci-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jarvis-build-${{ github.run_number }}
+          path: |
+            dist/Jarvis-Setup.exe
+            report/
+      - name: Release
+        if: github.event_name != 'workflow_dispatch' || inputs.publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "**Джарвис** — голосовой помощник с HUD в стиле Тони Старка. Всё работает на твоём ПК, бесплатно."
+            echo
+            echo "Скачай \`Jarvis-Setup.exe\` (или поставь через Winter Hub на ПК) и скажи: «Джарвис, открой Steam»."
+            echo
+            echo "- Ctrl+Alt+J — сказать команду без слова «Джарвис»"
+            echo "- Ctrl+Alt+H — настроить HUD (перетаскивать, размер колёсиком, скрыть лишнее)"
+            echo "- Ctrl+Alt+K — показать / скрыть HUD"
+            echo
+            echo "При первом запуске скачается распознавание речи (~0.5 ГБ) и голос (~60 МБ)."
+            echo "«Мозг» (Ollama + Qwen 3.5, ~7 ГБ) ставится одной кнопкой в приветствии или в настройках."
+            echo
+            echo "Перед выпуском проверено на Windows: exe запускается, HUD рисуется, голос синтезируется и распознаётся обратно."
+          } > notes.md
+          gh release create "build-${{ github.run_number }}" dist/Jarvis-Setup.exe -R "${{ github.repository }}" \
+            --title "Джарвис, сборка ${{ github.run_number }}" --notes-file notes.md --latest

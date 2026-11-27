@@ -1,0 +1,458 @@
+"""Джарвис целиком: слушает → понимает → делает → отвечает голосом. Состояния показывает HUD."""
+import random
+import threading
+import time
+from datetime import datetime
+
+from PySide6.QtCore import QObject, QTimer, Signal
+
+from . import log, router, skills, winapi
+from .audio import MicWorker, beep
+from .llm import MONTHS, WEEKDAYS, Ollama
+from .router import yes_no
+from .stt import STT
+from .text import parse_duration, plural, say_duration, split_wake
+from .tts import TTS
+
+STATE_TEXT = {
+    "loading": "Загрузка…",
+    "idle": "Жду «Джарвис»",
+    "hotkey": "Жду кнопку",
+    "listening": "Слушаю…",
+    "thinking": "Думаю…",
+    "speaking": "Говорю…",
+    "error": "Ошибка",
+}
+
+
+class Assistant(QObject):
+    state_changed = Signal(str, str)   # состояние, подпись
+    heard = Signal(str)                # что сказал пользователь
+    replied = Signal(str)              # что ответил Джарвис
+    gui_action = Signal(str, object)   # действия, которые нужно сделать в окне (скриншот, HUD, настройки)
+    timers_changed = Signal()
+    progress = Signal(str, float)      # что загружается, доля
+
+    def __init__(self, cfg, sensors, media, chat):
+        super().__init__()
+        self.cfg = cfg
+        self.sensors = sensors
+        self.media = media
+        self.chat = chat
+        self.mic = MicWorker(cfg)
+        self.stt = STT(cfg)
+        self.tts = TTS(cfg, on_start=self._tts_start, on_end=self._tts_end)
+        self.llm = Ollama(cfg)
+        self.apps = skills.Apps()
+        self.state = "loading"
+        self.detail = STATE_TEXT["loading"]
+        self.await_until = 0.0
+        self._listen_after_speech = False
+        self._followup = False
+        self.pending_power = None   # (действие, до какого времени ждём «да»)
+        self.pending_timer = 0.0    # ждём «на сколько» после «поставь таймер»
+        self.timers = []            # {"end", "total", "label"}
+        self._tlock = threading.Lock()
+        self.ready_stt = False
+        self.ready_tts = False
+        self._llm_ok_at = 0.0
+        self.last_heard = ""
+        self.last_reply = ""
+
+    # --- запуск ---------------------------------------------------------------------------------
+    def start(self):
+        self.tts.start()
+        self.mic.start()
+        threading.Thread(target=self._load_all, name="loader", daemon=True).start()
+        threading.Thread(target=self._loop, name="brain", daemon=True).start()
+        self._tick = QTimer(self)
+        self._tick.timeout.connect(self._check_timers)
+        self._tick.start(500)
+
+    def _load_all(self):
+        try:
+            self._set_state("loading", "Загружаю голос…")
+            self.tts.load(lambda d, t: self.progress.emit("Скачиваю голос", d / t if t else 0))
+            self.ready_tts = True
+        except Exception as e:  # noqa: BLE001
+            log.get().error("tts load: %s", e)
+            self.tts.error = str(e)
+        try:
+            self._set_state("loading", "Загружаю слух…")
+            self.stt.load(lambda d, t: self.progress.emit("Скачиваю распознавание речи", d / t if t else 0))
+            self.ready_stt = True
+        except Exception as e:  # noqa: BLE001
+            log.get().error("stt load: %s", e)
+            self._set_state("error", "Нет распознавания речи")
+            self.progress.emit("", 1.0)
+            return
+        self.progress.emit("", 1.0)
+        self._idle()
+        first = not self.cfg.get("first_run_done")
+        if first:
+            self.cfg.set("first_run_done", True)
+            self.reply(f"Джарвис к вашим услугам, {self.addr}. Скажите «Джарвис» и команду, например: Джарвис, сколько времени.",
+                       followup=False)
+        else:
+            self.say_only(random.choice(["Системы запущены.", f"С возвращением, {self.addr}.", "Джарвис на связи."]))
+        if self.cfg.get("llm_enabled") and self.llm.installed():
+            threading.Thread(target=self.llm.start, name="ollama-start", daemon=True).start()
+
+    @property
+    def addr(self):
+        return self.cfg.get("address") or "сэр"
+
+    # --- состояние ------------------------------------------------------------------------------
+    def _set_state(self, st, detail=None):
+        self.state = st
+        self.detail = detail or STATE_TEXT.get(st, st)
+        self.state_changed.emit(self.state, self.detail)
+
+    def _idle(self):
+        if time.time() < self.await_until:
+            self._set_state("listening")
+        else:
+            self._set_state("idle" if self.cfg.get("wake_enabled") else "hotkey",
+                            None if self.cfg.get("wake_enabled") else f"Жми {self.cfg.get('hotkey_listen')}")
+
+    def _tts_start(self, dur):
+        self.mic.mute_for(dur + 0.6)
+        self._set_state("speaking")
+
+    def _tts_end(self):
+        self.mic.unmute_after(0.35)
+        if self._listen_after_speech:
+            self._listen_after_speech = False
+            self.await_until = time.time() + 8
+        elif self._followup:
+            self.await_until = time.time() + float(self.cfg.get("followup_seconds") or 0)
+        self._followup = False
+        self._idle()
+
+    # --- голос ----------------------------------------------------------------------------------
+    def say_only(self, text):
+        if self.cfg.get("tts_enabled") and self.ready_tts:
+            self.tts.say(text)
+
+    def reply(self, text, followup=True):
+        text = (text or "").strip()
+        if not text:
+            self._idle()
+            return
+        self.last_reply = text
+        self.replied.emit(text)
+        if self.cfg.get("tts_enabled") and self.ready_tts:
+            self._followup = followup
+            self.tts.say(text)
+        else:
+            if followup:
+                self.await_until = time.time() + float(self.cfg.get("followup_seconds") or 0)
+            self._idle()
+
+    def listen_now(self):
+        """Горячая клавиша: следующая фраза — команда (без слова «Джарвис»)."""
+        self.tts.stop_speaking()
+        self.await_until = time.time() + 8
+        beep("start")
+        self._set_state("listening")
+
+    def stop_speaking(self):
+        self.tts.stop_speaking()
+
+    # --- главный цикл ---------------------------------------------------------------------------
+    def _loop(self):
+        while True:
+            phrase = self.mic.phrases.get()
+            if not self.ready_stt:
+                continue
+            awaiting = time.time() < self.await_until
+            if awaiting:
+                self._set_state("thinking", "Распознаю…")
+            try:
+                t = time.time()
+                text = self.stt.transcribe(phrase)
+                log.get().info("heard (%.1fs audio, %.2fs): %r", len(phrase) / 16000, time.time() - t, text)
+            except Exception as e:  # noqa: BLE001
+                log.get().warning("stt: %s", e)
+                text = ""
+            if not text:
+                if awaiting:
+                    self._idle()
+                continue
+            try:
+                self._on_text(text, awaiting)
+            except Exception as e:  # noqa: BLE001
+                log.get().exception("handle: %s", e)
+                self.reply("Что-то пошло не так. Подробности в журнале.", followup=False)
+
+    def _on_text(self, text, awaiting):
+        found, rest = split_wake(text, self.cfg.get("wake_words") or [])
+        if not found and not awaiting:
+            return
+        if found and not awaiting and not self.cfg.get("wake_enabled"):
+            return
+        cmd = rest if found else text
+        if found and not rest:
+            self._listen_after_speech = True
+            self.heard.emit("Джарвис")
+            if self.cfg.get("tts_enabled") and self.ready_tts:
+                self.tts.say(random.choice([f"Да, {self.addr}?", "Слушаю.", f"Слушаю, {self.addr}.", "Да?"]))
+            else:
+                self._listen_after_speech = False
+                self.await_until = time.time() + 8
+                beep("start")
+                self._set_state("listening")
+            return
+        self.await_until = 0
+        self.last_heard = cmd
+        self.heard.emit(cmd)
+        self.handle(cmd)
+
+    def handle(self, cmd: str):
+        now = time.time()
+        if self.pending_power:
+            action, deadline = self.pending_power
+            self.pending_power = None
+            if now < deadline:
+                yn = yes_no(cmd)
+                if yn is True:
+                    self.reply({"shutdown": "Выключаю компьютер. До встречи.", "restart": "Перезагружаю.",
+                                "sleep": "Спокойной ночи."}.get(action, "Выполняю."), followup=False)
+                    threading.Timer(2.5, winapi.power, args=(action,)).start()
+                    return
+                if yn is False:
+                    self.reply("Отменено.", followup=False)
+                    return
+        if self.pending_timer and now < self.pending_timer:
+            self.pending_timer = 0.0
+            sec = parse_duration(cmd)
+            if sec:
+                self.add_timer(sec, "")
+                self.reply(f"Таймер на {say_duration(sec)} запущен.", followup=False)
+                return
+        intent = router.match(cmd)
+        if intent:
+            log.get().info("intent %s %s", intent.name, intent.args)
+            self._set_state("thinking")
+            self.do_intent(intent)
+            return
+        self.ask_llm(cmd)
+
+    # --- нейросеть ------------------------------------------------------------------------------
+    def llm_available(self) -> bool:
+        if not self.cfg.get("llm_enabled"):
+            return False
+        if time.time() - self._llm_ok_at < 30:
+            return True
+        if self.llm.running() or (self.llm.installed() and self.llm.start(wait=25)):
+            self._llm_ok_at = time.time()
+            return True
+        return False
+
+    def ask_llm(self, cmd):
+        self._set_state("thinking")
+        if not self.llm_available():
+            if not self.cfg.get("llm_enabled"):
+                self.reply("Эту команду я не знаю, а разговоры с нейросетью выключены в настройках.")
+            elif not self.llm.installed():
+                self.reply(f"Эту команду я пока не знаю. Чтобы я мог отвечать на любые вопросы, {self.addr}, "
+                           "установите мне мозг: настройки, вкладка «Мозг».")
+            else:
+                self.reply("Мой мозг не запускается. Проверьте Ollama в настройках.")
+            return
+        if not self.llm.has_model():
+            self.reply(f"Модель {self.cfg.get('llm_model')} ещё не скачана. Откройте настройки, вкладка «Мозг».")
+            return
+        try:
+            gpu = (self.sensors.gpu.name if self.sensors and self.sensors.gpu.ok else "нет данных")
+            answer = self.llm.chat(cmd, self.run_tool, gpu_name=gpu)
+        except Exception as e:  # noqa: BLE001
+            log.get().warning("llm: %s", e)
+            self._llm_ok_at = 0
+            self.reply("Не получилось связаться с моим мозгом. Попробуйте ещё раз.")
+            return
+        if self.pending_power and not answer:
+            answer = "Подтвердите, пожалуйста: да или нет?"
+        self.reply(answer or "Готово.")
+
+    def run_tool(self, name, args):
+        """Инструменты для нейросети — те же действия, что у быстрых команд."""
+        if name == "open_app":
+            ok, what = self.apps.open(str(args.get("name", "")))
+            return f"открыто: {what}" if ok else what
+        if name == "close_app":
+            ok, what = self.apps.close(str(args.get("name", "")))
+            return f"закрыто: {what}" if ok else what
+        if name == "web_search":
+            skills.web_search(str(args.get("query", "")), str(args.get("site") or "google"))
+            return "поиск открыт в браузере"
+        if name == "set_volume":
+            return f"громкость {skills.set_volume(int(args.get('percent', 50)))}%"
+        if name == "media":
+            a = str(args.get("action", "play"))
+            if a in ("mute", "unmute"):
+                skills.set_mute(a == "mute")
+            else:
+                skills.media_key(a)
+            return "готово"
+        if name == "set_timer":
+            sec = int(args.get("seconds") or 0)
+            if sec <= 0:
+                return "не понял время"
+            self.add_timer(sec, str(args.get("label") or ""))
+            return f"таймер на {say_duration(sec)} запущен"
+        if name == "take_screenshot":
+            self.gui_action.emit("screenshot", {"silent": True})
+            return "скриншот сохранён в Изображения/Jarvis"
+        if name == "system_status":
+            return self.sensors.describe() if self.sensors else "нет данных"
+        if name == "power":
+            a = str(args.get("action", ""))
+            if a == "lock":
+                winapi.power("lock")
+                return "компьютер заблокирован"
+            if a in ("shutdown", "restart", "sleep"):
+                self.pending_power = (a, time.time() + 20)
+                return "нужно подтверждение: спроси пользователя «точно?», он ответит да или нет"
+        return "неизвестный инструмент"
+
+    # --- быстрые команды ------------------------------------------------------------------------
+    def do_intent(self, it):
+        a = self.addr
+        n, args = it.name, it.args
+        if n == "stop":
+            self.tts.stop_speaking()
+            self._idle()
+        elif n == "thanks":
+            self.reply(random.choice([f"Всегда пожалуйста, {a}.", f"Обращайтесь, {a}.", "Рад помочь."]), followup=False)
+        elif n == "hello":
+            h = datetime.now().hour
+            g = "Доброе утро" if 5 <= h < 12 else "Добрый день" if 12 <= h < 18 else "Добрый вечер" if 18 <= h < 23 else "Доброй ночи"
+            self.reply(f"{g}, {a}. Чем могу помочь?")
+        elif n == "howru":
+            self.reply(f"Все системы в норме, {a}. Спасибо, что спросили.")
+        elif n == "who":
+            self.reply("Я Джарвис, ваш помощник. Открываю программы, игры и сайты, управляю громкостью и музыкой, "
+                       "ставлю таймеры, делаю скриншоты, ищу в интернете, слежу за системой и читаю Winter Chat. "
+                       "А с мозгом могу просто поговорить.")
+        elif n == "time":
+            d = datetime.now()
+            self.reply(f"Сейчас {d.hour} {plural(d.hour, 'час', 'часа', 'часов')} {d.minute} "
+                       f"{plural(d.minute, 'минута', 'минуты', 'минут')}.", followup=False)
+        elif n == "date":
+            d = datetime.now()
+            self.reply(f"Сегодня {WEEKDAYS[d.weekday()]}, {d.day} {MONTHS[d.month - 1]}.", followup=False)
+        elif n == "screenshot":
+            self.gui_action.emit("screenshot", {})
+        elif n == "lock":
+            self.reply("Блокирую.", followup=False)
+            threading.Timer(1.0, winapi.power, args=("lock",)).start()
+        elif n == "power":
+            act = args["action"]
+            self.pending_power = (act, time.time() + 15)
+            q = {"shutdown": "Выключить компьютер?", "restart": "Перезагрузить компьютер?", "sleep": "Перевести компьютер в сон?"}[act]
+            self.reply(f"{q} Скажите «да» или «нет».")
+        elif n == "hud":
+            self.gui_action.emit("hud", args)
+            act = args.get("action")
+            self.reply({"edit": "Режим настройки. Перетаскивайте виджеты мышкой, колёсико меняет размер.",
+                        "show": "Интерфейс включён.", "hide": "Скрываю интерфейс."}.get(act, "Готово."), followup=False)
+        elif n == "settings":
+            self.gui_action.emit("settings", None)
+            self.reply("Открываю настройки.", followup=False)
+        elif n == "chat":
+            self.reply(self.chat.read_aloud() if self.chat else "Winter Chat недоступен.")
+        elif n == "status":
+            self.reply(self.sensors.describe() if self.sensors else "Нет данных.")
+        elif n == "media":
+            self._media(args["action"])
+        elif n == "volume":
+            self._volume(args)
+        elif n == "timer":
+            self.add_timer(args["seconds"], args.get("label", ""))
+            if args.get("label"):
+                self.reply(f"Хорошо, напомню через {say_duration(args['seconds'])}.", followup=False)
+            else:
+                self.reply(f"Таймер на {say_duration(args['seconds'])} запущен.", followup=False)
+        elif n == "timer_ask":
+            self.pending_timer = time.time() + 15
+            self.reply("На сколько поставить таймер?")
+        elif n == "timer_cancel":
+            with self._tlock:
+                k = len(self.timers)
+                self.timers = []
+            self.timers_changed.emit()
+            self.reply("Таймеры отменены." if k else "Активных таймеров нет.", followup=False)
+        elif n == "timer_left":
+            with self._tlock:
+                ts = sorted(self.timers, key=lambda x: x["end"])
+            if not ts:
+                self.reply("Активных таймеров нет.", followup=False)
+            else:
+                parts = [f"{say_duration(max(1, t['end'] - time.time()))}" + (f" до «{t['label']}»" if t["label"] else "")
+                         for t in ts[:3]]
+                self.reply("Осталось " + ", ".join(parts) + ".", followup=False)
+        elif n == "search":
+            skills.web_search(args["query"], args.get("site", "google"))
+            where = "на YouTube" if args.get("site") == "youtube" else "в интернете"
+            self.reply(f"Ищу {where}: {args['query']}.", followup=False)
+        elif n == "open":
+            ok, what = self.apps.open(args["name"])
+            self.reply(f"Открываю {what}." if ok else what, followup=not ok)
+        elif n == "close":
+            ok, what = self.apps.close(args["name"])
+            self.reply(f"Закрываю {what}." if ok else what, followup=False)
+        else:
+            self.ask_llm(self.last_heard)
+
+    def _media(self, act):
+        info = self.media.info if self.media else {}
+        if act == "now":
+            self.reply(self.media.describe() if self.media else "Не вижу плеер.", followup=False)
+            return
+        if act == "pause" and info and info.get("paused"):
+            self.reply("Уже на паузе.", followup=False)
+            return
+        if act == "play" and info and info.get("playing"):
+            self.reply("Уже играет.", followup=False)
+            return
+        skills.media_key(act)
+        self.reply({"pause": "Пауза.", "play": "Продолжаю.", "next": "Следующий трек.", "prev": "Предыдущий трек."}.get(act, "Готово."),
+                   followup=False)
+
+    def _volume(self, args):
+        act = args["action"]
+        if act == "set":
+            v = skills.set_volume(args["level"])
+            self.reply(f"Громкость {v} {plural(v, 'процент', 'процента', 'процентов')}.", followup=False)
+        elif act in ("up", "down"):
+            v = skills.change_volume(args.get("step", 10) * (1 if act == "up" else -1))
+            self.reply(f"Громкость {v}." if v is not None else ("Громче." if act == "up" else "Тише."), followup=False)
+        elif act == "mute":
+            self.reply("Выключаю звук.", followup=False)
+            threading.Timer(1.6, skills.set_mute, args=(True,)).start()
+        elif act == "unmute":
+            skills.set_mute(False)
+            self.reply("Звук включён.", followup=False)
+
+    # --- таймеры --------------------------------------------------------------------------------
+    def add_timer(self, sec, label=""):
+        with self._tlock:
+            self.timers.append({"end": time.time() + sec, "total": sec, "label": label})
+        self.timers_changed.emit()
+
+    def _check_timers(self):
+        now = time.time()
+        with self._tlock:
+            done = [t for t in self.timers if t["end"] <= now]
+            self.timers = [t for t in self.timers if t["end"] > now]
+        for t in done:
+            beep("done")
+            if t["label"]:
+                msg = f"{self.addr.capitalize()}, напоминаю: {t['label']}."
+            else:
+                msg = f"{self.addr.capitalize()}, время вышло. Таймер на {say_duration(t['total'])}."
+            self.gui_action.emit("notify", msg)
+            self.reply(msg, followup=False)
+        if done:
+            self.timers_changed.emit()

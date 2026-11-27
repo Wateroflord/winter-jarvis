@@ -1,0 +1,108 @@
+"""Настройки Джарвиса (settings.json в папке данных)."""
+import copy
+import json
+import threading
+from pathlib import Path
+
+from .paths import data_dir
+
+DEFAULTS = {
+    # Общение
+    "address": "сэр",                # как Джарвис обращается к тебе
+    "wake_enabled": True,             # слушать слово «Джарвис» всё время
+    "wake_words": ["джарвис"],
+    "followup_seconds": 6,            # после ответа ещё N секунд можно говорить без «Джарвис»
+    "autostart": True,
+    "first_run_done": False,
+    # Микрофон
+    "mic_device": "",                 # пусто — микрофон по умолчанию
+    "mic_sensitivity": 5,             # 1..10
+    # Распознавание речи
+    "stt_model": "small",             # small / medium / large-v3-turbo
+    "stt_device": "auto",             # auto / cpu / cuda
+    "stt_language": "ru",             # ru / uk / auto
+    # Мозг (Ollama)
+    "llm_enabled": True,
+    "llm_model": "qwen3.5:9b",
+    "ollama_url": "http://127.0.0.1:11434",
+    "llm_keep_alive": "10m",          # через сколько выгрузить модель из видеопамяти без дела
+    # Голос
+    "tts_enabled": True,
+    "tts_voice": "ru_RU-dmitri-medium",
+    "tts_speed": 1.0,
+    "tts_volume": 0.9,
+    # HUD
+    "hud_enabled": True,
+    "hud_animations": True,
+    "hud_opacity": 1.0,
+    "hud_screen": 0,
+    # Горячие клавиши
+    "hotkey_listen": "Ctrl+Alt+J",
+    "hotkey_edit": "Ctrl+Alt+H",
+    "hotkey_hud": "Ctrl+Alt+K",
+}
+
+
+class Config:
+    def __init__(self, path: Path | None = None):
+        self.path = Path(path) if path else data_dir() / "settings.json"
+        self._lock = threading.Lock()
+        self.data = copy.deepcopy(DEFAULTS)
+        self._listeners = []
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                for k, v in raw.items():
+                    self.data[k] = v
+        except FileNotFoundError:
+            pass
+        except Exception:  # noqa: BLE001 — битый файл: начинаем с настроек по умолчанию
+            pass
+
+    def get(self, key, default=None):
+        with self._lock:
+            if key in self.data:
+                return self.data[key]
+        return DEFAULTS.get(key, default)
+
+    def set(self, key, value, save=True):
+        with self._lock:
+            old = self.data.get(key)
+            self.data[key] = value
+        if save:
+            self.save()
+        if old != value:
+            for fn in list(self._listeners):
+                try:
+                    fn(key, value)
+                except Exception:  # noqa: BLE001
+                    pass
+
+    def on_change(self, fn):
+        self._listeners.append(fn)
+
+    def save(self):
+        with self._lock:
+            text = json.dumps(self.data, ensure_ascii=False, indent=1)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(self.path)
+
+
+class JsonStore:
+    """Простое хранилище словаря в JSON (раскладка HUD и т.п.)."""
+
+    def __init__(self, name: str):
+        self.path = data_dir() / name
+
+    def load(self) -> dict:
+        try:
+            d = json.loads(self.path.read_text(encoding="utf-8"))
+            return d if isinstance(d, dict) else {}
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def save(self, d: dict):
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(self.path)

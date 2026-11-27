@@ -1,0 +1,266 @@
+"""Запуск Джарвиса: окно HUD, трей, горячие клавиши, фоновые потоки."""
+import json
+import os
+import sys
+import time
+import traceback
+from datetime import datetime
+
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
+from PySide6.QtWidgets import QApplication
+
+from . import APP_TITLE, VERSION, gpu_pack, log, winapi
+from .assistant import Assistant
+from .config import Config
+from .hud import style as hud_style
+from .hud.manager import HudManager
+from .media import NowPlaying
+from .paths import IS_WINDOWS, resource, screenshots_dir
+from .sensors import Sensors
+from .ui.jobs import Jobs
+from .winterchat import WinterChat
+
+SERVER_NAME = "winter-jarvis-" + (os.environ.get("USERNAME") or os.environ.get("USER") or "user")
+ERRORS = []
+
+
+def _excepthook(tp, val, tb):
+    text = "".join(traceback.format_exception(tp, val, tb))
+    ERRORS.append(text)
+    log.get().error("необработанная ошибка:\n%s", text)
+
+
+class App:
+    def __init__(self, argv):
+        self.qapp = QApplication.instance() or QApplication(argv)
+        self.qapp.setApplicationName("Jarvis")
+        self.qapp.setApplicationDisplayName(APP_TITLE)
+        self.qapp.setQuitOnLastWindowClosed(False)
+        self.qapp.setWindowIcon(QIcon(str(resource("assets/icon/icon.png"))))
+        self.settings_dlg = None
+        self.server = None
+        self.hotkeys = None
+        self.tray = None
+
+    # --- один экземпляр -------------------------------------------------------------------------
+    def already_running(self) -> bool:
+        s = QLocalSocket()
+        s.connectToServer(SERVER_NAME)
+        if s.waitForConnected(400):
+            s.write(b"show")
+            s.flush()
+            s.waitForBytesWritten(400)
+            s.disconnectFromServer()
+            return True
+        QLocalServer.removeServer(SERVER_NAME)
+        self.server = QLocalServer()
+        self.server.listen(SERVER_NAME)
+        self.server.newConnection.connect(self._on_second_instance)
+        return False
+
+    def _on_second_instance(self):
+        c = self.server.nextPendingConnection()
+        if c is not None:
+            c.waitForReadyRead(300)
+            c.close()
+        self.show_settings()
+
+    # --- запуск ---------------------------------------------------------------------------------
+    def start(self, show_welcome=True):
+        log.setup().info("Джарвис %s запускается", VERSION)
+        self.cfg = Config()
+        hud_style.load_fonts()
+        self.sensors = Sensors()
+        self.sensors.start()
+        self.media = NowPlaying()
+        self.media.start()
+        self.chat = WinterChat()
+        self.chat.start()
+        self.assistant = Assistant(self.cfg, self.sensors, self.media, self.chat)
+        self.hud = HudManager(self.cfg, self.assistant, self.sensors, self.media, self.chat)
+        self.jobs = Jobs()
+        self.assistant.gui_action.connect(self.on_gui_action)
+        from .ui.tray import Tray
+        self.tray = Tray(self)
+        self.tray.show()
+        if IS_WINDOWS:
+            from .ui.hotkeys import Hotkeys
+            self.hotkeys = Hotkeys(self.qapp)
+            self.hotkeys.pressed.connect(self.on_hotkey)
+            self.register_hotkeys()
+        self.cfg.on_change(self._on_cfg)
+        self.assistant.start()
+        if winapi.is_frozen() and "--smoke" not in sys.argv:
+            try:
+                winapi.set_autostart(bool(self.cfg.get("autostart")), f'"{sys.executable}" --autostart')
+            except Exception as e:  # noqa: BLE001
+                log.get().warning("autostart: %s", e)
+        if show_welcome and not self.cfg.get("welcome_shown"):
+            self.cfg.set("welcome_shown", True)
+            QTimer.singleShot(1500, self.show_welcome)
+
+    def _on_cfg(self, key, _value):
+        if key.startswith("hotkey_"):
+            self.register_hotkeys()
+
+    def register_hotkeys(self):
+        if self.hotkeys is not None:
+            self.hotkeys.register({"listen": self.cfg.get("hotkey_listen"), "hud": self.cfg.get("hotkey_hud"),
+                                   "edit": self.cfg.get("hotkey_edit")})
+
+    def on_hotkey(self, name):
+        if name == "listen":
+            self.assistant.listen_now()
+        elif name == "hud":
+            self.hud.toggle_visible()
+        elif name == "edit":
+            self.hud.toggle_edit()
+
+    # --- окна -----------------------------------------------------------------------------------
+    def show_settings(self, tab=None):
+        from .ui.settings import SettingsDialog
+        if self.settings_dlg is None:
+            self.settings_dlg = SettingsDialog(self)
+        if tab:
+            self.settings_dlg.open_tab(tab)
+        self.settings_dlg.showNormal()
+        self.settings_dlg.raise_()
+        self.settings_dlg.activateWindow()
+
+    def show_welcome(self):
+        from .ui.settings import WelcomeDialog
+        self._welcome = WelcomeDialog(self)
+        self._welcome.show()
+        self._welcome.raise_()
+
+    def quit(self):
+        try:
+            self.hud.save_layout()
+        except Exception:  # noqa: BLE001
+            pass
+        if self.tray:
+            self.tray.hide()
+        self.qapp.quit()
+
+    # --- действия из ассистента -----------------------------------------------------------------
+    def on_gui_action(self, kind, payload):
+        if kind == "screenshot":
+            self.screenshot(bool((payload or {}).get("silent")))
+        elif kind == "hud":
+            self.hud.handle_command(payload or {})
+        elif kind == "settings":
+            self.show_settings()
+        elif kind == "notify" and self.tray:
+            self.tray.notify(str(payload))
+
+    def screenshot(self, silent=False):
+        self.hud.set_hidden_for_screenshot(True)
+
+        def grab():
+            try:
+                screen = QGuiApplication.screens()[min(int(self.cfg.get("hud_screen") or 0), len(QGuiApplication.screens()) - 1)]
+                pix = screen.grabWindow(0)
+                path = screenshots_dir() / f"Скриншот {datetime.now():%Y-%m-%d %H-%M-%S}.png"
+                pix.save(str(path), "PNG")
+                log.get().info("screenshot %s", path)
+                if not silent:
+                    self.assistant.reply("Скриншот сохранён в папку «Изображения», Jarvis.", followup=False)
+            except Exception as e:  # noqa: BLE001
+                log.get().warning("screenshot: %s", e)
+                self.assistant.reply("Не получилось сделать скриншот.", followup=False)
+            finally:
+                self.hud.set_hidden_for_screenshot(False)
+
+        QTimer.singleShot(180, grab)
+
+    # --- фоновые задачи установки ---------------------------------------------------------------
+    def job(self, name):
+        return self.jobs.get(name, getattr(self, f"_job_{name}"))
+
+    def _job_ollama_install(self, progress, cancel):
+        llm = self.assistant.llm
+        if not llm.installed():
+            llm.install(progress, cancel)
+        elif not llm.start(wait=30):
+            raise RuntimeError("Ollama не запускается")
+        model = self.cfg.get("llm_model")
+        if not llm.has_model(model):
+            llm.pull(model, lambda st, fr: progress(f"Скачиваю {model}: {st}", fr), cancel)
+        self.assistant._llm_ok_at = 0
+        self.assistant.say_only("Мозг установлен. Теперь я могу разговаривать.")
+        return f"Мозг готов: {model}"
+
+    def _job_llm_pull(self, progress, cancel):
+        llm = self.assistant.llm
+        if not llm.start(wait=30):
+            raise RuntimeError("Ollama не запущена — сначала установи её")
+        model = self.cfg.get("llm_model")
+        llm.pull(model, lambda st, fr: progress(f"{model}: {st}", fr), cancel)
+        return f"Модель {model} скачана"
+
+    def _job_gpu_pack(self, progress, cancel):
+        gpu_pack.install(progress, cancel)
+        return self._job_stt_reload(progress, cancel)
+
+    def _job_stt_reload(self, progress, cancel):  # noqa: ARG002
+        a = self.assistant
+        a.stt.load(lambda d, t: progress("Скачиваю модель распознавания", d / t if t else -1))
+        a.ready_stt = True
+        a._idle()
+        dev = {"cuda": "видеокарте", "cpu": "процессоре"}.get(a.stt.device, a.stt.device)
+        return f"Распознавание: {a.stt.loaded_name} на {dev}"
+
+    def _job_tts_reload(self, progress, cancel):  # noqa: ARG002
+        a = self.assistant
+        a.tts.load(lambda d, t: progress("Скачиваю голос", d / t if t else -1))
+        a.ready_tts = True
+        a.say_only("Новый голос загружен.")
+        return "Голос загружен"
+
+    def run(self):
+        return self.qapp.exec()
+
+
+def main(argv):
+    import threading
+    sys.excepthook = _excepthook
+    threading.excepthook = lambda a: _excepthook(a.exc_type, a.exc_value, a.exc_traceback)
+    app = App(argv)
+    if "--smoke" not in argv and app.already_running():
+        return 0
+    app.start(show_welcome="--smoke" not in argv)
+    if "--smoke" in argv:
+        i = argv.index("--smoke")
+        secs = int(argv[i + 1]) if len(argv) > i + 1 else 20
+        out = argv[i + 2] if len(argv) > i + 2 else "."
+        QTimer.singleShot(secs * 1000, lambda: _smoke_finish(app, out))
+    return app.run()
+
+
+def _smoke_finish(app, out):
+    """Проверка в CI: приложение запустилось, HUD нарисовался, ошибок нет."""
+    os.makedirs(out, exist_ok=True)
+    try:
+        app.hud.show_message("Джарвис, как там система?", app.sensors.describe())
+        app.qapp.processEvents()
+        time.sleep(0.3)
+        app.qapp.processEvents()
+        pix = QGuiApplication.primaryScreen().grabWindow(0)
+        pix.save(os.path.join(out, "hud_real.png"), "PNG")
+        app.hud.set_edit(True)
+        app.qapp.processEvents()
+        time.sleep(0.3)
+        app.qapp.processEvents()
+        QGuiApplication.primaryScreen().grabWindow(0).save(os.path.join(out, "hud_real_edit.png"), "PNG")
+        app.hud.set_edit(False)
+    except Exception:  # noqa: BLE001
+        ERRORS.append(traceback.format_exc())
+    rep = {"errors": ERRORS, "state": app.assistant.state, "detail": app.assistant.detail,
+           "widgets_visible": [w for w, x in app.hud.widgets.items() if x.isVisible()],
+           "mic_error": app.assistant.mic.error, "sensors": bool(app.sensors.snapshot),
+           "hotkeys_failed": app.hotkeys.failed if app.hotkeys else None, "media_ok": app.media.ok}
+    with open(os.path.join(out, "smoke.json"), "w", encoding="utf-8") as f:
+        json.dump(rep, f, ensure_ascii=False, indent=1, default=str)
+    app.qapp.exit(1 if ERRORS else 0)

@@ -1,0 +1,15 @@
+PySide6-Essentials>=6.8
+numpy>=1.26
+sounddevice>=0.5
+psutil>=6.0
+requests>=2.31
+faster-whisper>=1.1
+ctranslate2>=4.6
+piper-tts>=1.6
+nvidia-ml-py>=12.560
+pycaw>=20240316 ; sys_platform == "win32"
+comtypes>=1.4 ; sys_platform == "win32"
+winrt-runtime>=2.3 ; sys_platform == "win32"
+winrt-Windows.Foundation>=2.3 ; sys_platform == "win32"
+winrt-Windows.Foundation.Collections>=2.3 ; sys_platform == "win32"
+winrt-Windows.Media.Control>=2.3 ; sys_platform == "win32"

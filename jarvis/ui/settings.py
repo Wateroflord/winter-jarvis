@@ -1,0 +1,472 @@
+"""Окно настроек Джарвиса и первое приветствие (установка «мозга»)."""
+import os
+import subprocess
+import threading
+
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QGuiApplication
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
+                               QProgressBar, QPushButton, QScrollArea, QSlider, QSpinBox, QTabWidget, QVBoxLayout,
+                               QWidget)
+
+from .. import APP_TITLE, VERSION, gpu_pack, log, stt, tts, winapi
+from ..audio import list_inputs
+from ..llm import RECOMMENDED
+from ..paths import data_dir, exe_path
+from .theme import QSS
+
+COMMANDS = """<b>Скажи «Джарвис» и команду</b> (или нажми горячую клавишу и говори без «Джарвис»):<br><br>
+• Джарвис, <i>открой Steam / Discord / Телеграм / ютуб / Baldur's Gate</i><br>
+• Джарвис, <i>закрой хром</i><br>
+• Джарвис, <i>громкость 40</i> · <i>громче</i> · <i>тише</i> · <i>выключи звук</i><br>
+• Джарвис, <i>пауза</i> · <i>следующий трек</i> · <i>что играет</i><br>
+• Джарвис, <i>таймер на 10 минут</i> · <i>напомни через полчаса проверить духовку</i><br>
+• Джарвис, <i>сделай скриншот</i><br>
+• Джарвис, <i>найди на ютубе обзор БГ3</i> · <i>загугли погоду</i><br>
+• Джарвис, <i>как там система</i> · <i>температура видеокарты</i><br>
+• Джарвис, <i>что пишут в чате</i> (Winter Chat)<br>
+• Джарвис, <i>настрой интерфейс</i> · <i>скрой интерфейс</i> · <i>скрой часы</i><br>
+• Джарвис, <i>выключи компьютер</i> (спросит подтверждение)<br>
+• Любой вопрос — ответит «мозг» (если установлен): <i>Джарвис, как сделать лук в Майнкрафте?</i><br>
+• <i>Стоп</i> — замолчать. Можно говорить по-русски, по-украински и на суржике."""
+
+
+def _row(*ws):
+    h = QHBoxLayout()
+    for w in ws:
+        if w == "stretch":
+            h.addStretch(1)
+        else:
+            h.addWidget(w)
+    return h
+
+
+def _label(text, name=None, wrap=True):
+    lb = QLabel(text)
+    lb.setWordWrap(wrap)
+    if name:
+        lb.setObjectName(name)
+    lb.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+    lb.setOpenExternalLinks(True)
+    return lb
+
+
+class JobRow(QWidget):
+    """Кнопка + полоска прогресса + статус для фоновой задачи."""
+
+    def __init__(self, job, button_text):
+        super().__init__()
+        self.job = job
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 0, 0, 0)
+        self.btn = QPushButton(button_text)
+        self.btn.clicked.connect(self.start)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.hide()
+        self.status = _label("", "muted")
+        v.addLayout(_row(self.btn, "stretch"))
+        v.addWidget(self.bar)
+        v.addWidget(self.status)
+        job.progress.connect(self._on_progress)
+        job.finished.connect(self._on_done)
+        if job.running:
+            self.btn.setEnabled(False)
+            self.bar.show()
+
+    def start(self):
+        self.btn.setEnabled(False)
+        self.bar.show()
+        self.bar.setRange(0, 0)
+        self.status.setObjectName("muted")
+        self.status.setText("Начинаю…")
+        self.job.start()
+
+    def _on_progress(self, text, frac):
+        if frac >= 0:
+            self.bar.setRange(0, 1000)
+            self.bar.setValue(int(frac * 1000))
+        else:
+            self.bar.setRange(0, 0)
+        self.status.setText(text)
+
+    def _on_done(self, ok, msg):
+        self.btn.setEnabled(True)
+        self.bar.hide()
+        self.status.setObjectName("ok" if ok else "err")
+        self.status.setStyleSheet("")
+        self.status.setText(("✓ " if ok else "Ошибка: ") + msg)
+
+
+class SettingsDialog(QDialog):
+    ui_call = Signal(object)  # выполнить функцию в окне (из фонового потока)
+
+    def __init__(self, app_ctx):
+        super().__init__()
+        self.ui_call.connect(lambda fn: fn())
+        self.ctx = app_ctx
+        self.cfg = app_ctx.cfg
+        self.a = app_ctx.assistant
+        self.setWindowTitle(f"{APP_TITLE} — настройки")
+        self.setStyleSheet(QSS)
+        self.resize(720, 640)
+        v = QVBoxLayout(self)
+        head = QLabel("Д Ж А Р В И С")
+        head.setObjectName("h1")
+        v.addLayout(_row(head, "stretch", _label(f"версия {VERSION}", "muted", wrap=False)))
+        self.tabs = QTabWidget()
+        v.addWidget(self.tabs)
+        self.tabs.addTab(self._scroll(self._tab_main()), "Основное")
+        self.tabs.addTab(self._scroll(self._tab_mic()), "Микрофон")
+        self.tabs.addTab(self._scroll(self._tab_stt()), "Распознавание")
+        self.tabs.addTab(self._scroll(self._tab_brain()), "Мозг")
+        self.tabs.addTab(self._scroll(self._tab_voice()), "Голос")
+        self.tabs.addTab(self._scroll(self._tab_hud()), "HUD")
+        self.tabs.addTab(self._scroll(self._tab_about()), "Команды")
+        close = QPushButton("Закрыть")
+        close.clicked.connect(self.close)
+        v.addLayout(_row("stretch", close))
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._tick)
+        self._timer.start(250)
+
+    @staticmethod
+    def _scroll(w):
+        s = QScrollArea()
+        s.setWidgetResizable(True)
+        s.setWidget(w)
+        return s
+
+    def open_tab(self, name):
+        for i in range(self.tabs.count()):
+            if self.tabs.tabText(i) == name:
+                self.tabs.setCurrentIndex(i)
+
+    # --- вкладки --------------------------------------------------------------------------------
+    def _tab_main(self):
+        w = QWidget()
+        f = QFormLayout(w)
+        addr = QLineEdit(self.cfg.get("address"))
+        addr.editingFinished.connect(lambda: self.cfg.set("address", addr.text().strip() or "сэр"))
+        f.addRow("Как обращаться к тебе", addr)
+        wake = QCheckBox("Всегда слушать слово «Джарвис»")
+        wake.setChecked(bool(self.cfg.get("wake_enabled")))
+        wake.toggled.connect(lambda on: self.cfg.set("wake_enabled", on))
+        f.addRow(wake)
+        extra = QLineEdit(", ".join(w for w in self.cfg.get("wake_words") if w != "джарвис"))
+        extra.setPlaceholderText("например: пятница, компьютер")
+        extra.editingFinished.connect(lambda: self.cfg.set(
+            "wake_words", ["джарвис"] + [x.strip().lower() for x in extra.text().split(",") if x.strip()]))
+        f.addRow("Другие имена (через запятую)", extra)
+        fol = QSpinBox()
+        fol.setRange(0, 30)
+        fol.setSuffix(" с")
+        fol.setValue(int(self.cfg.get("followup_seconds") or 0))
+        fol.valueChanged.connect(lambda x: self.cfg.set("followup_seconds", x))
+        f.addRow("После ответа слушать без «Джарвис»", fol)
+        auto = QCheckBox("Запускать вместе с Windows")
+        auto.setChecked(bool(self.cfg.get("autostart")))
+        auto.toggled.connect(self._autostart)
+        f.addRow(auto)
+        f.addRow(_label("<b>Горячие клавиши</b> (работают и в играх в оконном режиме без рамки):", "h2"))
+        for key, title in (("hotkey_listen", "Слушать команду"), ("hotkey_hud", "Показать / скрыть HUD"),
+                           ("hotkey_edit", "Настроить HUD")):
+            e = QLineEdit(self.cfg.get(key))
+            e.setPlaceholderText("например Ctrl+Alt+J")
+            e.editingFinished.connect(lambda k=key, ed=e: self._set_hotkey(k, ed.text()))
+            f.addRow(title, e)
+        self.hk_status = _label("", "warn")
+        f.addRow(self.hk_status)
+        self._show_hotkey_status()
+        return w
+
+    def _set_hotkey(self, key, text):
+        self.cfg.set(key, text.strip())
+        self.ctx.register_hotkeys()
+        self._show_hotkey_status()
+
+    def _show_hotkey_status(self):
+        failed = self.ctx.hotkeys.failed if self.ctx.hotkeys else []
+        self.hk_status.setText(("Эти сочетания заняты другой программой: " + ", ".join(failed)) if failed else "")
+
+    def _autostart(self, on):
+        self.cfg.set("autostart", on)
+        try:
+            winapi.set_autostart(on, f'"{exe_path()}" --autostart' if winapi.is_frozen() else exe_path())
+        except Exception as e:  # noqa: BLE001
+            log.get().warning("autostart: %s", e)
+
+    def _tab_mic(self):
+        w = QWidget()
+        f = QFormLayout(w)
+        dev = QComboBox()
+        dev.addItem("По умолчанию (как в Windows)", "")
+        for name in list_inputs():
+            dev.addItem(name, name)
+        i = dev.findData(self.cfg.get("mic_device") or "")
+        dev.setCurrentIndex(max(0, i))
+        dev.currentIndexChanged.connect(lambda _i: self.cfg.set("mic_device", dev.currentData()))
+        f.addRow("Микрофон", dev)
+        sens = QSlider(Qt.Orientation.Horizontal)
+        sens.setRange(1, 10)
+        sens.setValue(int(self.cfg.get("mic_sensitivity") or 5))
+        sens.valueChanged.connect(lambda x: self.cfg.set("mic_sensitivity", x))
+        f.addRow("Чувствительность", _row(_label("тихо", "muted", False), sens, _label("громко", "muted", False)))
+        self.level = QProgressBar()
+        self.level.setRange(0, 100)
+        self.level.setTextVisible(False)
+        f.addRow("Уровень", self.level)
+        self.mic_status = _label("", "muted")
+        f.addRow(self.mic_status)
+        f.addRow(_label("Если Джарвис реагирует на шум игры — уменьши чувствительность. Если не слышит тебя — увеличь. "
+                        "Лучше всего работает с гарнитурой.", "muted"))
+        return w
+
+    def _tab_stt(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        f = QFormLayout()
+        model = QComboBox()
+        for k, (_repo, desc) in stt.MODELS.items():
+            if k != "tiny":
+                model.addItem(f"{k} — {desc}", k)
+        model.setCurrentIndex(max(0, model.findData(self.cfg.get("stt_model"))))
+        model.currentIndexChanged.connect(lambda _i: self.cfg.set("stt_model", model.currentData()))
+        f.addRow("Модель", model)
+        lang = QComboBox()
+        for k, t in (("ru", "Русский (суржик тоже понимает)"), ("uk", "Украинский"), ("auto", "Определять сам")):
+            lang.addItem(t, k)
+        lang.setCurrentIndex(max(0, lang.findData(self.cfg.get("stt_language"))))
+        lang.currentIndexChanged.connect(lambda _i: self.cfg.set("stt_language", lang.currentData()))
+        f.addRow("Язык", lang)
+        dev = QComboBox()
+        for k, t in (("auto", "Авто (видеокарта, если есть пакет)"), ("cuda", "Видеокарта NVIDIA"), ("cpu", "Процессор")):
+            dev.addItem(t, k)
+        dev.setCurrentIndex(max(0, dev.findData(self.cfg.get("stt_device"))))
+        dev.currentIndexChanged.connect(lambda _i: self.cfg.set("stt_device", dev.currentData()))
+        f.addRow("Где считать", dev)
+        v.addLayout(f)
+        self.stt_status = _label("", "muted")
+        v.addWidget(self.stt_status)
+        v.addWidget(JobRow(self.ctx.job("stt_reload"), "Применить (перезагрузить распознавание)"))
+        g = QGroupBox("Ускорение видеокартой")
+        gv = QVBoxLayout(g)
+        gv.addWidget(_label("Распознавание на видеокарте в 3–5 раз быстрее и позволяет взять самую точную модель "
+                            "(large-v3-turbo). Нужен пакет NVIDIA cuBLAS + cuDNN (~1 ГБ, скачивается один раз).", "muted"))
+        self.gpu_status = _label("", "muted")
+        gv.addWidget(self.gpu_status)
+        gv.addWidget(JobRow(self.ctx.job("gpu_pack"), "Скачать пакет для видеокарты"))
+        v.addWidget(g)
+        v.addStretch(1)
+        return w
+
+    def _tab_brain(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.addWidget(_label("«Мозг» — локальная нейросеть, с ней Джарвис отвечает на любые вопросы и сам решает, что сделать. "
+                           "Работает через бесплатную программу <b>Ollama</b> прямо на твоей видеокарте, без интернета.",
+                           "muted"))
+        en = QCheckBox("Использовать мозг")
+        en.setChecked(bool(self.cfg.get("llm_enabled")))
+        en.toggled.connect(lambda on: self.cfg.set("llm_enabled", on))
+        v.addWidget(en)
+        self.brain_status = _label("Проверяю…", "muted")
+        v.addWidget(self.brain_status)
+        v.addWidget(JobRow(self.ctx.job("ollama_install"), "Установить Ollama и модель"))
+        f = QFormLayout()
+        self.model_box = QComboBox()
+        self.model_box.setEditable(True)
+        for name, desc in RECOMMENDED:
+            self.model_box.addItem(f"{name} — {desc}", name)
+        cur = self.cfg.get("llm_model")
+        i = self.model_box.findData(cur)
+        if i < 0:
+            self.model_box.addItem(cur, cur)
+            i = self.model_box.count() - 1
+        self.model_box.setCurrentIndex(i)
+        self.model_box.currentIndexChanged.connect(self._model_changed)
+        f.addRow("Модель", self.model_box)
+        keep = QComboBox()
+        for k, t in (("2m", "2 минуты (больше памяти играм)"), ("10m", "10 минут"), ("30m", "30 минут"), ("-1", "Всегда в памяти")):
+            keep.addItem(t, k)
+        keep.setCurrentIndex(max(0, keep.findData(self.cfg.get("llm_keep_alive"))))
+        keep.currentIndexChanged.connect(lambda _i: self.cfg.set("llm_keep_alive", keep.currentData()))
+        f.addRow("Выгружать из видеопамяти через", keep)
+        v.addLayout(f)
+        v.addWidget(JobRow(self.ctx.job("llm_pull"), "Скачать выбранную модель"))
+        test = QPushButton("Проверить: «Привет, кто ты?»")
+        self.test_out = _label("", "muted")
+        test.clicked.connect(self._test_brain)
+        v.addLayout(_row(test, "stretch"))
+        v.addWidget(self.test_out)
+        v.addStretch(1)
+        self._refresh_brain()
+        return w
+
+    def _model_changed(self, _i):
+        name = self.model_box.currentData() or self.model_box.currentText().split(" — ")[0].strip()
+        if name:
+            self.cfg.set("llm_model", name)
+        self._refresh_brain()
+
+    def _refresh_brain(self):
+        def work():
+            llm = self.a.llm
+            if not llm.installed():
+                s, n = "Ollama не установлена.", "warn"
+            elif not llm.running():
+                s, n = "Ollama установлена, но не запущена — Джарвис запустит её сам.", "warn"
+            elif not llm.has_model():
+                s, n = f"Ollama работает, но модель {self.cfg.get('llm_model')} не скачана.", "warn"
+            else:
+                s, n = f"✓ Мозг готов: {self.cfg.get('llm_model')}", "ok"
+            self.ui_call.emit(lambda: self._set_brain_status(s, n))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _set_brain_status(self, s, n):
+        self.brain_status.setText(s)
+        self.brain_status.setObjectName(n)
+        self.brain_status.setStyleSheet(self.brain_status.styleSheet())
+        self.brain_status.style().unpolish(self.brain_status)
+        self.brain_status.style().polish(self.brain_status)
+
+    def _test_brain(self):
+        self.test_out.setText("Думаю…")
+
+        def work():
+            try:
+                if not self.a.llm_available():
+                    raise RuntimeError("мозг не запущен")
+                ans = self.a.llm.chat("Привет, кто ты? Ответь одним предложением.", lambda n, a: "ок")
+            except Exception as e:  # noqa: BLE001
+                ans = f"Ошибка: {e}"
+            self.ui_call.emit(lambda: self.test_out.setText(ans))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _tab_voice(self):
+        w = QWidget()
+        f = QFormLayout(w)
+        en = QCheckBox("Отвечать голосом")
+        en.setChecked(bool(self.cfg.get("tts_enabled")))
+        en.toggled.connect(lambda on: self.cfg.set("tts_enabled", on))
+        f.addRow(en)
+        voice = QComboBox()
+        for k, (_p, t) in tts.VOICES.items():
+            voice.addItem(t, k)
+        voice.setCurrentIndex(max(0, voice.findData(self.cfg.get("tts_voice"))))
+        voice.currentIndexChanged.connect(lambda _i: (self.cfg.set("tts_voice", voice.currentData()), self.ctx.job("tts_reload").start()))
+        f.addRow("Голос", voice)
+        speed = QSlider(Qt.Orientation.Horizontal)
+        speed.setRange(70, 150)
+        speed.setValue(int(float(self.cfg.get("tts_speed") or 1.0) * 100))
+        speed.valueChanged.connect(lambda x: self.cfg.set("tts_speed", x / 100))
+        f.addRow("Скорость", speed)
+        vol = QSlider(Qt.Orientation.Horizontal)
+        vol.setRange(10, 100)
+        vol.setValue(int(float(self.cfg.get("tts_volume") or 0.9) * 100))
+        vol.valueChanged.connect(lambda x: self.cfg.set("tts_volume", x / 100))
+        f.addRow("Громкость", vol)
+        test = QPushButton("Проверить голос")
+        test.clicked.connect(lambda: self.a.say_only(f"Все системы в норме, {self.cfg.get('address')}."))
+        f.addRow(test)
+        f.addRow(JobRow(self.ctx.job("tts_reload"), "Перезагрузить голос"))
+        return w
+
+    def _tab_hud(self):
+        w = QWidget()
+        f = QFormLayout(w)
+        hud = self.ctx.hud
+        en = QCheckBox("Показывать HUD")
+        en.setChecked(bool(self.cfg.get("hud_enabled")))
+        en.toggled.connect(hud.set_visible)
+        f.addRow(en)
+        edit = QPushButton("Настроить расположение и виджеты…")
+        edit.clicked.connect(lambda: (hud.set_edit(True), self.showMinimized()))
+        f.addRow(edit)
+        anim = QCheckBox("Анимации")
+        anim.setChecked(bool(self.cfg.get("hud_animations")))
+        anim.toggled.connect(lambda on: self.cfg.set("hud_animations", on))
+        f.addRow(anim)
+        op = QSlider(Qt.Orientation.Horizontal)
+        op.setRange(25, 100)
+        op.setValue(int(hud.opacity * 100))
+        op.valueChanged.connect(lambda x: hud.set_opacity(x / 100))
+        f.addRow("Прозрачность", op)
+        scr = QComboBox()
+        for i, s in enumerate(QGuiApplication.screens()):
+            g = s.geometry()
+            scr.addItem(f"Экран {i + 1}: {g.width()}×{g.height()}", i)
+        scr.setCurrentIndex(max(0, scr.findData(int(self.cfg.get("hud_screen") or 0))))
+        scr.currentIndexChanged.connect(lambda _i: (self.cfg.set("hud_screen", scr.currentData()), hud.place_all()))
+        f.addRow("Монитор", scr)
+        f.addRow(_label("HUD виден поверх игр в режиме «Оконный без рамки» (Borderless). В полноэкранном режиме "
+                        "Windows не даёт рисовать поверх игры.<br><br>Температура процессора: Windows не отдаёт её "
+                        "без прав администратора. Запусти бесплатный <a href='https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases'>"
+                        "LibreHardwareMonitor</a> и включи в нём Options → Remote Web Server — Джарвис возьмёт температуру оттуда.",
+                        "muted"))
+        return w
+
+    def _tab_about(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.addWidget(_label(COMMANDS))
+        b1 = QPushButton("Открыть папку Джарвиса")
+        b1.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(data_dir()))))
+        b2 = QPushButton("Открыть журнал")
+        b2.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(data_dir() / "jarvis.log"))))
+        v.addLayout(_row(b1, b2, "stretch"))
+        v.addStretch(1)
+        return w
+
+    # --- обновление -----------------------------------------------------------------------------
+    def _tick(self):
+        if not self.isVisible():
+            return
+        a = self.a
+        self.level.setValue(int(a.mic.level * 100))
+        self.mic_status.setText(a.mic.error or (f"Слушаю: {a.mic.device_name}" if a.mic.device_name else "Открываю микрофон…"))
+        dev = {"cuda": "видеокарте", "cpu": "процессоре"}.get(a.stt.device, "—")
+        self.stt_status.setText(f"Сейчас: модель {a.stt.loaded_name or '—'} на {dev}" + (f" · {a.stt.error}" if a.stt.error else ""))
+        if gpu_pack.installed():
+            self.gpu_status.setText("✓ Пакет для видеокарты установлен")
+        else:
+            self.gpu_status.setText("Пакет не установлен")
+
+
+class WelcomeDialog(QDialog):
+    """Первый запуск: что такое Джарвис и установка мозга одной кнопкой."""
+
+    def __init__(self, ctx):
+        super().__init__()
+        self.ctx = ctx
+        self.setWindowTitle("Добро пожаловать")
+        self.setStyleSheet(QSS)
+        self.resize(560, 460)
+        v = QVBoxLayout(self)
+        h = QLabel("Д Ж А Р В И С")
+        h.setObjectName("h1")
+        v.addWidget(h)
+        v.addWidget(_label(
+            "Привет! Я уже скачиваю <b>слух</b> (распознавание речи, ~0.5 ГБ) и <b>голос</b> (~60 МБ) — это нужно один раз.<br><br>"
+            "Скажи <b>«Джарвис, открой Steam»</b> или нажми <b>Ctrl+Alt+J</b> и говори.<br>"
+            "<b>Ctrl+Alt+H</b> — настроить HUD (перетаскивать виджеты), <b>Ctrl+Alt+K</b> — показать/скрыть HUD.<br><br>"
+            "Чтобы я мог <b>разговаривать и отвечать на любые вопросы</b>, нужен «мозг»: бесплатная программа Ollama "
+            "и нейросеть Qwen 3.5 (~7 ГБ). Всё работает на твоём ПК, без интернета и подписок."))
+        v.addWidget(JobRow(ctx.job("ollama_install"), "Установить мозг (Ollama + Qwen 3.5)"))
+        if gpu_pack.has_nvidia() and not gpu_pack.installed():
+            v.addWidget(_label("У тебя видеокарта NVIDIA — можно ускорить распознавание речи (пакет ~1 ГБ):", "muted"))
+            v.addWidget(JobRow(ctx.job("gpu_pack"), "Ускорить видеокартой"))
+        v.addStretch(1)
+        ok = QPushButton("Готово")
+        ok.setObjectName("primary")
+        ok.clicked.connect(self.accept)
+        v.addLayout(_row(_label("Установка продолжится, даже если закрыть это окно.", "muted"), "stretch", ok))
+
+
+def open_path(p):
+    try:
+        os.startfile(str(p))  # noqa: S606
+    except Exception:  # noqa: BLE001
+        subprocess.Popen(["xdg-open", str(p)])
