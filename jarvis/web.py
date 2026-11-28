@@ -1,4 +1,4 @@
-"""Интернет для мозга: погода (Open-Meteo), поиск (Tavily → веб-поиск Ollama → DuckDuckGo/Yahoo/Bing → Википедия), чтение страниц. Всё бесплатно, без ключей."""
+"""Интернет для мозга: погода (Open-Meteo), поиск (Tavily / Firecrawl → веб-поиск Ollama → DuckDuckGo/Yahoo/Bing → Википедия), чтение страниц. Всё бесплатно, без ключей."""
 import html as htmllib
 import re
 import time
@@ -224,6 +224,33 @@ def tavily_search(query: str, n: int = 5):
     return _ollama_results(r.json(), n), r.status_code
 
 
+def parse_firecrawl(data, n=5):
+    d = (data or {}).get("data") or {}
+    items = d.get("web") if isinstance(d, dict) else d  # v2: {"data": {"web": [...]}}; v1: {"data": [...]}
+    out = []
+    for it in (items or [])[:n]:
+        url = it.get("url") or ""
+        if url.startswith("http"):
+            text = re.sub(r"\s+", " ", it.get("description") or it.get("markdown") or "").strip()
+            out.append({"title": _clean(it.get("title", "")) or url, "url": url, "snippet": text[:700]})
+    return out
+
+
+def firecrawl_search(query: str, n: int = 5):
+    """Firecrawl — официальный поисковый API; без ключа (keyless) бесплатно с дневным лимитом на IP,
+    со своим бесплатным ключом — 1000 кредитов в месяц. Возвращает (результаты, код ответа)."""
+    key = str(_cfg("firecrawl_api_key", "")).strip()
+    headers = {"Content-Type": "application/json", "User-Agent": UA["User-Agent"]}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    r = requests.post("https://api.firecrawl.dev/v2/search", json={"query": query, "limit": max(1, min(10, n))},
+                      headers=headers, timeout=25)
+    if not r.ok:
+        log.get().info("firecrawl: HTTP %s %s", r.status_code, re.sub(r"\s+", " ", getattr(r, "text", "") or "")[:300])
+        return [], r.status_code
+    return parse_firecrawl(r.json(), n), r.status_code
+
+
 def _signin_from(r) -> str:
     try:
         url = (r.json() or {}).get("signin_url") or ""
@@ -348,14 +375,15 @@ def _dump(name, text):
 def search(query: str, n: int = 5):
     """[{title, url, snippet}]: веб-поиск Ollama → обычные поисковики (кто пустит) → Википедия."""
     now = time.time()
-    for name, fn in (("tavily", tavily_search), ("ollama", ollama_search)):
+    apis = [("tavily", tavily_search), ("firecrawl", firecrawl_search), ("ollama", ollama_search)]
+    for name, fn in sorted(apis, key=lambda a: a[0] != _state["best"]):
         if _state["cool"].get(name, 0) > now:
             continue
         try:
             res, code = fn(query, n)
             log.get().info("поиск %s: HTTP %s, результатов %d", name, code, len(res))
             if res:
-                _state["last"] = name
+                _state["last"] = _state["best"] = name
                 return res[:n]
             # 402 — платно (Ollama), 401/403 — нет входа или ключ неверный: не дёргаем полдня
             _state["cool"][name] = now + (12 * 3600 if code in (401, 402, 403) else 600 if code else 60)

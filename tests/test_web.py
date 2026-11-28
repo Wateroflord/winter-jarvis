@@ -91,6 +91,7 @@ def test_search_prefers_last_working_engine(monkeypatch):
     monkeypatch.setattr(web, "_state", {"best": None, "cool": {}, "last": ""})
     monkeypatch.setattr(web, "ollama_search", lambda q, n=5: ([], 401))
     monkeypatch.setattr(web, "tavily_search", lambda q, n=5: ([], 429))
+    monkeypatch.setattr(web, "firecrawl_search", lambda q, n=5: ([], 429))
     monkeypatch.setattr(web, "_dump", lambda *a: None)
     assert web.search("q") == good and calls == ["a", "b"]
     calls.clear()
@@ -136,6 +137,7 @@ def test_search_text_hints_when_only_wikipedia(monkeypatch):
     monkeypatch.setattr(web, "_state", {"best": None, "cool": {}, "last": ""})
     monkeypatch.setattr(web, "ollama_search", lambda q, n=5: ([], 401))
     monkeypatch.setattr(web, "tavily_search", lambda q, n=5: ([], 429))
+    monkeypatch.setattr(web, "firecrawl_search", lambda q, n=5: ([], 429))
     monkeypatch.setattr(web, "ENGINES", [])
     monkeypatch.setattr(web, "_wiki", lambda q: [{"title": "Краков", "url": "https://ru.wikipedia.org/wiki/Краков", "snippet": "город"}])
     t = web.search_text("краков")
@@ -205,8 +207,17 @@ def test_search_uses_tavily_first_and_pauses_paid_ollama(monkeypatch):
     monkeypatch.setattr(web, "ollama_search", lambda q, n=5: (_ for _ in ()).throw(AssertionError("не нужен")))
     assert web.search("q") == good and web._state["last"] == "tavily"
     monkeypatch.setattr(web, "tavily_search", lambda q, n=5: ([], 429))
+    monkeypatch.setattr(web, "firecrawl_search", lambda q, n=5: ([], 429))
     monkeypatch.setattr(web, "ollama_search", lambda q, n=5: ([], 402))
     monkeypatch.setattr(web, "_wiki", lambda q: [])
     web._state["cool"].clear()
     web.search("q")
     assert web._state["cool"]["ollama"] - web._state["cool"]["tavily"] > 3600  # платный Ollama — на полдня
+
+
+def test_parse_firecrawl():
+    v2 = {"success": True, "data": {"web": [{"url": "https://larian.com/p8", "title": "Patch 8", "description": "Photo  mode",
+                                              "position": 1}, {"url": "", "title": "x"}]}}
+    assert web.parse_firecrawl(v2) == [{"title": "Patch 8", "url": "https://larian.com/p8", "snippet": "Photo mode"}]
+    v1 = {"success": True, "data": [{"url": "https://a.com", "title": "A", "description": "d"}]}
+    assert web.parse_firecrawl(v1) == [{"title": "A", "url": "https://a.com", "snippet": "d"}]

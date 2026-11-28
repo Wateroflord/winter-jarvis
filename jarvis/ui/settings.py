@@ -409,16 +409,21 @@ class SettingsDialog(QDialog):
         v.addLayout(pf)
         g = QGroupBox("Поиск в интернете")
         gv = QVBoxLayout(g)
-        gv.addWidget(_label("Погода и поиск работают сразу и бесплатно: поиск идёт через Tavily (сервис поиска для ИИ) "
-                            "без аккаунта, но с ограничением частоты. Если Джарвис начнёт говорить, что поиск не отвечает, — "
-                            "создай бесплатный ключ на app.tavily.com (1000 поисков в месяц, без карты) и вставь его сюда.",
-                            "muted"))
+        gv.addWidget(_label("Погода и поиск работают сразу и бесплатно: поиск идёт через сервисы поиска для ИИ (Tavily, "
+                            "Firecrawl) без аккаунта, но с дневным лимитом. Если Джарвис скажет, что поиск не отвечает, — "
+                            "создай бесплатный ключ (app.tavily.com — 1000 поисков в месяц, или firecrawl.dev, без карты) "
+                            "и вставь его сюда.", "muted"))
         kf = QFormLayout()
         tkey = QLineEdit(self.cfg.get("tavily_api_key") or "")
         tkey.setEchoMode(QLineEdit.Password)
         tkey.setPlaceholderText("необязательно — ключ с app.tavily.com")
         tkey.editingFinished.connect(lambda: (self.cfg.set("tavily_api_key", tkey.text().strip()), web.reset()))
         kf.addRow("Ключ Tavily", tkey)
+        fkey = QLineEdit(self.cfg.get("firecrawl_api_key") or "")
+        fkey.setEchoMode(QLineEdit.Password)
+        fkey.setPlaceholderText("необязательно — ключ с firecrawl.dev")
+        fkey.editingFinished.connect(lambda: (self.cfg.set("firecrawl_api_key", fkey.text().strip()), web.reset()))
+        kf.addRow("Ключ Firecrawl", fkey)
         gv.addLayout(kf)
         chk = QPushButton("Проверить поиск")
         chk.clicked.connect(self._test_search)
@@ -512,7 +517,7 @@ class SettingsDialog(QDialog):
             try:
                 res = web.search("Baldur's Gate 3 последний патч")
                 user = web.ollama_user() if web._state["last"] == "ollama" else ""
-                src = {"tavily": "✓ Поиск работает (Tavily)",
+                src = {"tavily": "✓ Поиск работает (Tavily)", "firecrawl": "✓ Поиск работает (Firecrawl)",
                        "ollama": "✓ Веб-поиск Ollama работает" + (f" (аккаунт {user})" if user else ""),
                        "wikipedia": "Нашлось только в Википедии — поиск не ответил",
                        "": "Ничего не нашлось"}.get(web._state["last"], f"✓ Нашёл через {web._state['last']}")
