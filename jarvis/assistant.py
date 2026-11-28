@@ -124,7 +124,10 @@ class Assistant(QObject):
         else:
             self.say_only(random.choice(["Системы запущены.", f"С возвращением, {self.addr}.", "Джарвис на связи."]))
         if self.cfg.get("llm_enabled") and self.llm.installed():
-            threading.Thread(target=self.llm.start, name="ollama-start", daemon=True).start()
+            def start_brain():
+                if self.llm.start() and self.llm.has_model():
+                    self.llm.warm_up()
+            threading.Thread(target=start_brain, name="ollama-start", daemon=True).start()
 
     def _upgrade_stt(self, name):
         for attempt in range(100):
@@ -177,6 +180,9 @@ class Assistant(QObject):
         self._set_state("speaking")
 
     def _tts_end(self):
+        if not self.tts.q.empty():
+            self.mic.mute_for(1.5)  # следующее предложение уже в очереди — микрофон не открываем
+            return
         self.mic.unmute_after(0.35)
         if self._listen_after_speech:
             self._listen_after_speech = False
@@ -352,13 +358,31 @@ class Assistant(QObject):
         if not self.llm.has_model():
             self.reply(f"Модель {self.cfg.get('llm_model')} ещё не скачана. Откройте настройки, вкладка «Мозг».")
             return
+        streamed = []
+
+        def on_sentence(sent):
+            # говорим по предложению, пока нейросеть дописывает остальное
+            if not streamed:
+                self._followup = True
+            streamed.append(sent)
+            self.replied.emit(" ".join(streamed))
+            if self.cfg.get("tts_enabled") and self.ready_tts:
+                self.tts.say(sent)
+
         try:
             gpu = (self.sensors.gpu.name if self.sensors and self.sensors.gpu.ok else "нет данных")
-            answer = self.llm.chat(cmd, self.run_tool, gpu_name=gpu)
+            answer = self.llm.chat(cmd, self.run_tool, gpu_name=gpu, on_sentence=on_sentence)
         except Exception as e:  # noqa: BLE001
             log.get().warning("llm: %s", e)
             self._llm_ok_at = 0
-            self.reply("Не получилось связаться с моим мозгом. Попробуйте ещё раз.")
+            if not streamed:
+                self.reply("Не получилось связаться с моим мозгом. Попробуйте ещё раз.")
+            return
+        if streamed:
+            self.last_reply = answer
+            if not (self.cfg.get("tts_enabled") and self.ready_tts):
+                self.await_until = time.time() + float(self.cfg.get("followup_seconds") or 0)
+                self._idle()
             return
         if self.pending_power and not answer:
             answer = "Подтвердите, пожалуйста: да или нет?"

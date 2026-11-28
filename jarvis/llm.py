@@ -1,6 +1,7 @@
 """«Мозг» Джарвиса: локальная нейросеть через Ollama (бесплатно, работает на твоей видеокарте)."""
 import json
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -172,8 +173,68 @@ class Ollama:
             pass
 
     # --- разговор ---
-    def chat(self, text: str, run_tool, gpu_name: str = "NVIDIA", on_tool=None) -> str:
-        """Отправляет фразу, выполняет инструменты, возвращает текст ответа."""
+    def warm_up(self):
+        """Заранее загрузить модель в видеопамять, чтобы первый ответ был быстрым."""
+        try:
+            t = time.time()
+            requests.post(self.url + "/api/generate", json={"model": self.cfg.get("llm_model"), "prompt": "",
+                                                            "keep_alive": self.cfg.get("llm_keep_alive") or "10m"},
+                          timeout=(5, 300))
+            log.get().info("мозг загружен в память за %.1f с", time.time() - t)
+        except Exception as e:  # noqa: BLE001
+            log.get().info("warm up: %s", e)
+
+    def _body(self, msgs, think=True):
+        b = {"model": self.cfg.get("llm_model"), "messages": msgs, "tools": TOOLS, "stream": True,
+             "keep_alive": self.cfg.get("llm_keep_alive") or "10m",
+             "options": {"temperature": 0.6, "num_ctx": 4096, "num_predict": 400}}
+        if think:
+            b["think"] = False  # без «размышлений» — иначе ответ ждать в разы дольше
+        return b
+
+    def _stream(self, msgs, on_sentence=None):
+        """Один запрос к Ollama потоком. Возвращает (текст, вызовы инструментов, размышления, статистика)."""
+        for think in (True, False):
+            r = requests.post(self.url + "/api/chat", json=self._body(msgs, think), stream=True, timeout=(5, 300))
+            if r.status_code == 400 and think and "think" in r.text:
+                r.close()
+                continue
+            break
+        with r:
+            r.raise_for_status()
+            content, thinking, calls, stats, buf = "", "", [], {}, ""
+            for line in r.iter_lines():
+                if not line:
+                    continue
+                d = json.loads(line)
+                if d.get("error"):
+                    raise RuntimeError(d["error"])
+                m = d.get("message") or {}
+                thinking += m.get("thinking") or ""
+                if m.get("tool_calls"):
+                    calls.extend(m["tool_calls"])
+                piece = m.get("content") or ""
+                if piece:
+                    content += piece
+                    if on_sentence and not calls:
+                        buf += piece
+                        while True:  # отдаём готовые предложения сразу — голос начинает говорить раньше
+                            mm = re.search(r"[.!?…]+[»\")]*\s", buf)
+                            if not mm or mm.end() < 15:
+                                break
+                            on_sentence(buf[:mm.end()].strip())
+                            buf = buf[mm.end():]
+                if d.get("done"):
+                    stats = d
+            if on_sentence and buf.strip() and not calls:
+                on_sentence(buf.strip())
+        return content.strip(), calls, thinking, stats
+
+    def chat(self, text: str, run_tool, gpu_name: str = "NVIDIA", on_tool=None, on_sentence=None) -> str:
+        """Отправляет фразу, выполняет инструменты, возвращает полный текст ответа.
+
+        on_sentence(текст) вызывается для каждого готового предложения, пока ответ ещё пишется.
+        """
         if time.time() - self.last_use > 300:
             self.history = []  # через 5 минут тишины начинаем разговор заново
         self.last_use = time.time()
@@ -181,22 +242,18 @@ class Ollama:
         self.history.append({"role": "user", "content": text})
         self.history = self.history[-12:]
         msgs = [sys_msg] + self.history
+        spoken = []
         for _ in range(4):
-            body = {"model": self.cfg.get("llm_model"), "messages": msgs, "tools": TOOLS, "stream": False, "think": False,
-                    "keep_alive": self.cfg.get("llm_keep_alive") or "10m",
-                    "options": {"temperature": 0.6, "num_ctx": 4096}}
-            r = requests.post(self.url + "/api/chat", json=body, timeout=(5, 120))
-            if r.status_code == 400 and "think" in r.text:
-                body.pop("think", None)
-                r = requests.post(self.url + "/api/chat", json=body, timeout=(5, 120))
-            r.raise_for_status()
-            msg = r.json().get("message", {}) or {}
-            calls = msg.get("tool_calls") or []
+            t0 = time.time()
+            content, calls, thinking, st = self._stream(msgs, (lambda s: (spoken.append(s), on_sentence(s))) if on_sentence else None)
+            ns = 1e9
+            log.get().info("мозг: %.1f с (загрузка %.1f с, prompt %s ток., ответ %s ток. за %.1f с, размышления %d симв., инструменты %d)",
+                           time.time() - t0, (st.get("load_duration") or 0) / ns, st.get("prompt_eval_count"),
+                           st.get("eval_count"), (st.get("eval_duration") or 0) / ns, len(thinking), len(calls))
             if not calls:
-                answer = (msg.get("content") or "").strip()
-                self.history.append({"role": "assistant", "content": answer})
-                return answer
-            msgs.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
+                self.history.append({"role": "assistant", "content": content})
+                return content
+            msgs.append({"role": "assistant", "content": content, "tool_calls": calls})
             for c in calls:
                 fn = c.get("function", {})
                 name = fn.get("name", "")
