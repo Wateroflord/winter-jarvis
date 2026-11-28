@@ -29,6 +29,10 @@ DEFAULTS = {
     "llm_model": "qwen3.5:9b",
     "ollama_url": "http://127.0.0.1:11434",
     "llm_keep_alive": "10m",          # через сколько выгрузить модель из видеопамяти без дела
+    "llm_persona": "movie",           # movie / sassy / polite — характер
+    "llm_internet": True,             # погода и поиск в интернете для мозга
+    "home_city": "",                  # город для «какая погода» без названия города
+    "chat_speak": False,              # озвучивать ответы в окне чата
     # Голос
     "tts_enabled": True,
     "tts_voice": "ru_RU-dmitri-medium",
@@ -44,6 +48,8 @@ DEFAULTS = {
     "hotkey_edit": "Ctrl+Alt+H",
     "hotkey_hud": "Ctrl+Alt+K",
     "hotkey_mute": "Ctrl+Alt+M",
+    "hotkey_chat": "Ctrl+Alt+C",      # открыть/закрыть чат
+    "hotkey_ptt": "Ctrl+Alt+V",       # держать — говорить в чат
 }
 
 

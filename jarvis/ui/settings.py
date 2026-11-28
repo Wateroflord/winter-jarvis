@@ -6,12 +6,12 @@ import threading
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-                               QProgressBar, QPushButton, QScrollArea, QSlider, QSpinBox, QTabWidget, QVBoxLayout,
-                               QWidget)
+                               QListWidget, QProgressBar, QPushButton, QScrollArea, QSlider, QSpinBox, QTabWidget,
+                               QVBoxLayout, QWidget)
 
 from .. import APP_TITLE, VERSION, gpu_pack, log, stt, tts, winapi
 from ..audio import beep, default_name, list_inputs, list_outputs, scan_inputs
-from ..llm import RECOMMENDED
+from ..llm import PERSONAS, RECOMMENDED
 from ..paths import data_dir, exe_path
 from .theme import QSS
 
@@ -27,7 +27,12 @@ COMMANDS = """<b>Скажи «Джарвис» и команду</b> (или н�
 • Джарвис, <i>что пишут в чате</i> (Winter Chat)<br>
 • Джарвис, <i>настрой интерфейс</i> · <i>скрой интерфейс</i> · <i>скрой часы</i><br>
 • Джарвис, <i>выключи компьютер</i> (спросит подтверждение)<br>
-• Любой вопрос — ответит «мозг» (если установлен): <i>Джарвис, как сделать лук в Майнкрафте?</i><br>
+• Джарвис, <i>какая погода</i> · <i>погода в Кракове на неделю</i><br>
+• Джарвис, <i>запомни, что я люблю пиццу</i> · <i>что ты обо мне знаешь</i> · <i>забудь про пиццу</i><br>
+• Джарвис, <i>сверни все окна</i> · <i>сверни окно</i> · <i>закрой окно</i> · <i>открой папку загрузки</i><br>
+• Джарвис, <i>выключи компьютер через 30 минут</i> · <i>отмени выключение</i> · <i>напечатай привет</i><br>
+• Джарвис, <i>открой чат</i> — текстовый чат; <b>держи Ctrl+Alt+V</b> и говори — текст уйдёт в чат<br>
+• Любой вопрос — ответит «мозг», при необходимости поищет в интернете: <i>Джарвис, когда выходит GTA 6?</i><br>
 • <i>Стоп</i> — замолчать. Можно говорить по-русски, по-украински и на суржике."""
 
 
@@ -125,6 +130,7 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(self._scroll(self._tab_mic()), "Микрофон")
         self.tabs.addTab(self._scroll(self._tab_stt()), "Распознавание")
         self.tabs.addTab(self._scroll(self._tab_brain()), "Мозг")
+        self.tabs.addTab(self._tab_memory(), "Память")
         self.tabs.addTab(self._scroll(self._tab_voice()), "Голос")
         self.tabs.addTab(self._scroll(self._tab_hud()), "HUD")
         self.tabs.addTab(self._scroll(self._tab_about()), "Команды")
@@ -181,6 +187,7 @@ class SettingsDialog(QDialog):
         f.addRow(auto)
         f.addRow(_label("<b>Горячие клавиши</b> (работают и в играх в оконном режиме без рамки):", "h2"))
         for key, title in (("hotkey_listen", "Сказать команду (без «Джарвис»)"), ("hotkey_mute", "Не слушать / слушать"),
+                           ("hotkey_chat", "Чат с Джарвисом"), ("hotkey_ptt", "Держать — говорить в чат"),
                            ("hotkey_hud", "Показать / скрыть HUD"), ("hotkey_edit", "Настроить HUD")):
             e = QLineEdit(self.cfg.get(key))
             e.setPlaceholderText("например Ctrl+Alt+J")
@@ -371,6 +378,26 @@ class SettingsDialog(QDialog):
         en.setChecked(bool(self.cfg.get("llm_enabled")))
         en.toggled.connect(lambda on: self.cfg.set("llm_enabled", on))
         v.addWidget(en)
+        chat = QPushButton(f"💬 Открыть чат с Джарвисом ({self.cfg.get('hotkey_chat')})")
+        chat.setObjectName("primary")
+        chat.clicked.connect(lambda: self.ctx.show_chat())
+        v.addLayout(_row(chat, "stretch"))
+        pf = QFormLayout()
+        persona = QComboBox()
+        for k, (title, _t) in PERSONAS.items():
+            persona.addItem(title, k)
+        persona.setCurrentIndex(max(0, persona.findData(self.cfg.get("llm_persona") or "movie")))
+        persona.currentIndexChanged.connect(lambda _i: self.cfg.set("llm_persona", persona.currentData()))
+        pf.addRow("Характер", persona)
+        city = QLineEdit(self.cfg.get("home_city") or "")
+        city.setPlaceholderText("например: Краков — для «какая погода» без города")
+        city.editingFinished.connect(lambda: self.cfg.set("home_city", city.text().strip()))
+        pf.addRow("Мой город", city)
+        net = QCheckBox("Интернет: погода, поиск, чтение страниц (бесплатно, без ключей)")
+        net.setChecked(bool(self.cfg.get("llm_internet")))
+        net.toggled.connect(lambda on: self.cfg.set("llm_internet", on))
+        pf.addRow(net)
+        v.addLayout(pf)
         self.brain_status = _label("Проверяю…", "muted")
         v.addWidget(self.brain_status)
         v.addWidget(JobRow(self.ctx.job("ollama_install"), "Установить Ollama и модель"))
@@ -445,6 +472,44 @@ class SettingsDialog(QDialog):
             self.ui_call.emit(lambda: self.test_out.setText(ans))
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _tab_memory(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.addWidget(_label("Что Джарвис помнит о тебе. Скажи «Джарвис, запомни, что…» или «забудь про…». "
+                           "Хранится только на этом ПК (папка Джарвиса, memory.json).", "muted"))
+        self.mem_list = QListWidget()
+        v.addWidget(self.mem_list, 1)
+        add = QLineEdit()
+        add.setPlaceholderText("Добавить вручную: например «Меня зовут Макс»")
+        add_btn = QPushButton("Добавить")
+
+        def do_add():
+            if add.text().strip():
+                self.a.memory.add(add.text().strip())
+                add.clear()
+                self._fill_memory()
+
+        add.returnPressed.connect(do_add)
+        add_btn.clicked.connect(do_add)
+        v.addLayout(_row(add, add_btn))
+        rm = QPushButton("Удалить выбранное")
+        rm.clicked.connect(lambda: (self.a.memory.remove_index(self.mem_list.currentRow()), self._fill_memory()))
+        clear = QPushButton("Забыть всё")
+        clear.clicked.connect(lambda: (self.a.memory.forget("всё"), self._fill_memory()))
+        v.addLayout(_row(rm, clear, "stretch"))
+        self._fill_memory()
+        return w
+
+    def _fill_memory(self):
+        self.mem_list.clear()
+        for f in self.a.memory.facts:
+            self.mem_list.addItem(f["text"])
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if hasattr(self, "mem_list"):
+            self._fill_memory()
 
     def _tab_voice(self):
         w = QWidget()

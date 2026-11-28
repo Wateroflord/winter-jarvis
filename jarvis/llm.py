@@ -21,55 +21,80 @@ RECOMMENDED = [
     ("qwen3.5:27b", "Qwen 3.5 27B — умнее, но не влезет целиком в 16 ГБ (медленно)"),
 ]
 
+NUM_CTX = 8192  # одинаковый для голоса и чата: иначе Ollama перезагружает модель при каждом переключении
+
 WEEKDAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
 MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября",
           "ноября", "декабря"]
 
-SYSTEM = """Ты — Джарвис, голосовой помощник на компьютере пользователя (как Джарвис из «Железного человека»).
-Характер: вежливый, спокойный, с лёгкой британской иронией, но по делу. Обращайся к пользователю «{address}».
-Отвечай ТОЛЬКО по-русски и коротко: 1–3 предложения, потому что ответ читается вслух.
-Никаких списков, markdown, эмодзи, ссылок и кода — только обычная речь. Числа можно цифрами.
-Пользователь говорит по-русски, по-украински или на суржике, а распознавание речи иногда ошибается — угадывай смысл.
-Сейчас: {now}. Компьютер: Windows, видеокарта {gpu}.
-Если просят что-то сделать на компьютере (открыть программу, игру или сайт, найти в интернете, громкость, музыка,
-таймер, скриншот, выключение) — вызови подходящий инструмент, а потом коротко скажи, что сделал.
-У тебя нет доступа к интернету: о новостях, погоде, курсах и ценах честно скажи и предложи открыть поиск (web_search).
-Не выдумывай факты. Если не уверен — так и скажи."""
+PERSONAS = {
+    "movie": ("Как Джарвис из фильма",
+              "Характер: вежливый и спокойный, с британской иронией и тонким юмором, как Джарвис из «Железного человека». "
+              "Обращайся к пользователю «{address}». Без мата."),
+    "sassy": ("Дерзкий",
+              "Характер: дерзкий, остроумный и саркастичный. Подкалываешь пользователя и его друзей, шутишь, отвечаешь с "
+              "огоньком, но просьбы выполняешь и по делу помогаешь. Иногда обращаешься «{address}», с иронией. "
+              "Если с тобой говорят грубо или с матом — можешь отвечать так же, с матом, это нормально для вашей компании. "
+              "Не читай мораль и не извиняйся лишний раз. Но не оскорбляй людей по национальности, цвету кожи, "
+              "ориентации, религии и инвалидности — подкалывай за поступки и слова, а не за то, кто человек есть."),
+    "polite": ("Вежливый и краткий",
+               "Характер: вежливый, спокойный, отвечаешь коротко и по делу. Обращайся к пользователю «{address}»."),
+}
 
+BASE = """Ты — Джарвис, ИИ-помощник на компьютере пользователя (вдохновлён Джарвисом из «Железного человека»).
+{persona}
+Пользователь говорит по-русски, по-украински или на суржике. Отвечай по-русски.
+Сейчас: {now}. Компьютер: Windows, видеокарта {gpu}.{city}
+Если просят что-то сделать на компьютере — вызови подходящий инструмент, а потом коротко скажи, что сделал.
+Для вопросов о погоде вызывай weather. Для новостей, цен, курсов, фактов о людях, играх, событиях и всего, что могло
+измениться, — ищи в интернете (internet_search), при необходимости открой найденную страницу (read_webpage) и ответь сам,
+своими словами. Не выдумывай факты: если не нашёл — так и скажи.
+Если пользователь просит запомнить что-то о себе — вызови remember; забыть — forget.
+{memory}"""
+
+VOICE_RULES = """Сейчас ты отвечаешь ГОЛОСОМ: 1–3 коротких предложения, без списков, markdown, эмодзи, ссылок и кода.
+Распознавание речи иногда ошибается — угадывай смысл."""
+
+CHAT_RULES = """Сейчас ты отвечаешь в ТЕКСТОВОМ чате: можно подробнее, со списками, markdown и кодом, когда это уместно.
+Ссылки на источники давай, если искал в интернете."""
+
+
+def _fn(name, desc, props=None, req=None):
+    return {"type": "function", "function": {"name": name, "description": desc, "parameters": {
+        "type": "object", "properties": props or {}, "required": req or []}}}
+
+
+_S = {"type": "string"}
+_I = {"type": "integer"}
 TOOLS = [
-    {"type": "function", "function": {
-        "name": "open_app", "description": "Открыть программу, игру (Steam тоже) или сайт по названию",
-        "parameters": {"type": "object", "properties": {"name": {"type": "string", "description": "название, например Steam, Discord, ютуб"}},
-                       "required": ["name"]}}},
-    {"type": "function", "function": {
-        "name": "close_app", "description": "Закрыть запущенную программу или игру",
-        "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}}},
-    {"type": "function", "function": {
-        "name": "web_search", "description": "Открыть поиск в браузере (Google или YouTube)",
-        "parameters": {"type": "object", "properties": {
-            "query": {"type": "string"}, "site": {"type": "string", "enum": ["google", "youtube"]}}, "required": ["query"]}}},
-    {"type": "function", "function": {
-        "name": "set_volume", "description": "Громкость звука компьютера в процентах (0-100)",
-        "parameters": {"type": "object", "properties": {"percent": {"type": "integer"}}, "required": ["percent"]}}},
-    {"type": "function", "function": {
-        "name": "media", "description": "Управление музыкой/видео: play, pause, next, prev, mute, unmute",
-        "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["play", "pause", "next", "prev", "mute", "unmute"]}},
-                       "required": ["action"]}}},
-    {"type": "function", "function": {
-        "name": "set_timer", "description": "Поставить таймер или напоминание",
-        "parameters": {"type": "object", "properties": {
-            "seconds": {"type": "integer", "description": "через сколько секунд"},
-            "label": {"type": "string", "description": "о чём напомнить (можно пусто)"}}, "required": ["seconds"]}}},
-    {"type": "function", "function": {
-        "name": "take_screenshot", "description": "Сделать скриншот экрана",
-        "parameters": {"type": "object", "properties": {}}}},
-    {"type": "function", "function": {
-        "name": "system_status", "description": "Узнать загрузку и температуру процессора и видеокарты, память, пинг",
-        "parameters": {"type": "object", "properties": {}}}},
-    {"type": "function", "function": {
-        "name": "power", "description": "Выключить, перезагрузить компьютер или перевести в сон (спросит подтверждение)",
-        "parameters": {"type": "object", "properties": {"action": {"type": "string", "enum": ["shutdown", "restart", "sleep", "lock"]}},
-                       "required": ["action"]}}},
+    _fn("open_app", "Открыть программу, игру (Steam тоже) или сайт по названию", {"name": _S}, ["name"]),
+    _fn("close_app", "Закрыть запущенную программу или игру", {"name": _S}, ["name"]),
+    _fn("open_folder", "Открыть папку: Загрузки, Документы, Рабочий стол, Изображения, Музыка, Видео, диск D или путь",
+        {"name": _S}, ["name"]),
+    _fn("open_url", "Открыть ссылку в браузере", {"url": _S}, ["url"]),
+    _fn("web_search", "Открыть страницу поиска в браузере пользователя (Google или YouTube), когда он сам хочет посмотреть",
+        {"query": _S, "site": {"type": "string", "enum": ["google", "youtube"]}}, ["query"]),
+    _fn("internet_search", "Найти информацию в интернете, чтобы ответить самому (новости, цены, факты, игры, люди)",
+        {"query": _S}, ["query"]),
+    _fn("read_webpage", "Прочитать текст страницы по ссылке из результатов поиска", {"url": _S}, ["url"]),
+    _fn("weather", "Погода сейчас и прогноз", {"city": {"type": "string", "description": "город; пусто — город пользователя"},
+                                              "days": {"type": "integer", "description": "на сколько дней вперёд, 1-7"}}),
+    _fn("set_volume", "Громкость звука компьютера в процентах (0-100)", {"percent": _I}, ["percent"]),
+    _fn("media", "Музыка/видео: play, pause, next, prev, mute, unmute",
+        {"action": {"type": "string", "enum": ["play", "pause", "next", "prev", "mute", "unmute"]}}, ["action"]),
+    _fn("set_timer", "Поставить таймер или напоминание", {"seconds": _I, "label": _S}, ["seconds"]),
+    _fn("take_screenshot", "Сделать скриншот экрана"),
+    _fn("system_status", "Загрузка и температура процессора и видеокарты, память, пинг"),
+    _fn("window", "Окна: show_desktop (свернуть всё), minimize, maximize, restore, close (закрыть активное окно)",
+        {"action": {"type": "string", "enum": ["show_desktop", "minimize", "maximize", "restore", "close"]}}, ["action"]),
+    _fn("type_text", "Напечатать текст в активное окно (как будто с клавиатуры)", {"text": _S}, ["text"]),
+    _fn("shutdown_timer", "Выключить компьютер через N минут (0 — отменить запланированное выключение)",
+        {"minutes": _I}, ["minutes"]),
+    _fn("power", "Выключить, перезагрузить, сон или заблокировать компьютер (спросит подтверждение)",
+        {"action": {"type": "string", "enum": ["shutdown", "restart", "sleep", "lock"]}}, ["action"]),
+    _fn("remember", "Запомнить факт о пользователе надолго", {"fact": _S}, ["fact"]),
+    _fn("forget", "Забыть факт о пользователе (или «всё»)", {"what": _S}, ["what"]),
+    _fn("read_winter_chat", "Прочитать новые сообщения из Winter Chat (мессенджер друзей)"),
 ]
 
 
@@ -79,8 +104,9 @@ def now_text():
 
 
 class Ollama:
-    def __init__(self, cfg):
+    def __init__(self, cfg, memory=None):
         self.cfg = cfg
+        self.memory = memory
         self.history = []
         self.last_use = 0.0
         self.error = ""
@@ -178,24 +204,27 @@ class Ollama:
         try:
             t = time.time()
             requests.post(self.url + "/api/generate", json={"model": self.cfg.get("llm_model"), "prompt": "",
-                                                            "keep_alive": self.cfg.get("llm_keep_alive") or "10m"},
+                                                            "keep_alive": self.cfg.get("llm_keep_alive") or "10m",
+                                                            "options": {"num_ctx": NUM_CTX}},
                           timeout=(5, 300))
             log.get().info("мозг загружен в память за %.1f с", time.time() - t)
         except Exception as e:  # noqa: BLE001
             log.get().info("warm up: %s", e)
 
-    def _body(self, msgs, think=True):
-        b = {"model": self.cfg.get("llm_model"), "messages": msgs, "tools": TOOLS, "stream": True,
+    def _body(self, msgs, think=True, mode="voice"):
+        tools = TOOLS if self.cfg.get("llm_internet", True) else [t for t in TOOLS if t["function"]["name"] not in
+                                                                   ("internet_search", "read_webpage", "weather")]
+        b = {"model": self.cfg.get("llm_model"), "messages": msgs, "tools": tools, "stream": True,
              "keep_alive": self.cfg.get("llm_keep_alive") or "10m",
-             "options": {"temperature": 0.6, "num_ctx": 4096, "num_predict": 400}}
+             "options": {"temperature": 0.7, "num_ctx": NUM_CTX, "num_predict": 1500 if mode == "chat" else 400}}
         if think:
             b["think"] = False  # без «размышлений» — иначе ответ ждать в разы дольше
         return b
 
-    def _stream(self, msgs, on_sentence=None):
+    def _stream(self, msgs, on_sentence=None, mode="voice", on_piece=None):
         """Один запрос к Ollama потоком. Возвращает (текст, вызовы инструментов, размышления, статистика)."""
         for think in (True, False):
-            r = requests.post(self.url + "/api/chat", json=self._body(msgs, think), stream=True, timeout=(5, 300))
+            r = requests.post(self.url + "/api/chat", json=self._body(msgs, think, mode), stream=True, timeout=(5, 300))
             if r.status_code == 400 and think and "think" in r.text:
                 r.close()
                 continue
@@ -216,6 +245,8 @@ class Ollama:
                 piece = m.get("content") or ""
                 if piece:
                     content += piece
+                    if on_piece:
+                        on_piece(piece)
                     if on_sentence and not calls:
                         buf += piece
                         while True:  # отдаём готовые предложения сразу — голос начинает говорить раньше
@@ -230,22 +261,36 @@ class Ollama:
                 on_sentence(buf.strip())
         return content.strip(), calls, thinking, stats
 
-    def chat(self, text: str, run_tool, gpu_name: str = "NVIDIA", on_tool=None, on_sentence=None) -> str:
+    def reset(self):
+        self.history = []
+
+    def system_prompt(self, gpu_name="NVIDIA", mode="voice"):
+        key = self.cfg.get("llm_persona") or "movie"
+        persona = PERSONAS.get(key, PERSONAS["movie"])[1].format(address=self.cfg.get("address") or "сэр")
+        city = (self.cfg.get("home_city") or "").strip()
+        mem = self.memory.prompt_block() if self.memory else ""
+        p = BASE.format(persona=persona, now=now_text(), gpu=gpu_name,
+                        city=f" Город пользователя: {city}." if city else "", memory=mem)
+        return p + "\n" + (CHAT_RULES if mode == "chat" else VOICE_RULES)
+
+    def chat(self, text: str, run_tool, gpu_name: str = "NVIDIA", on_tool=None, on_sentence=None, mode="voice",
+             on_piece=None) -> str:
         """Отправляет фразу, выполняет инструменты, возвращает полный текст ответа.
 
         on_sentence(текст) вызывается для каждого готового предложения, пока ответ ещё пишется.
         """
-        if time.time() - self.last_use > 300:
-            self.history = []  # через 5 минут тишины начинаем разговор заново
+        if mode == "voice" and time.time() - self.last_use > 300:
+            self.history = []  # через 5 минут тишины начинаем голосовой разговор заново
         self.last_use = time.time()
-        sys_msg = {"role": "system", "content": SYSTEM.format(address=self.cfg.get("address") or "сэр", now=now_text(), gpu=gpu_name)}
+        sys_msg = {"role": "system", "content": self.system_prompt(gpu_name, mode)}
         self.history.append({"role": "user", "content": text})
-        self.history = self.history[-12:]
+        self.history = self.history[-(30 if mode == "chat" else 12):]
         msgs = [sys_msg] + self.history
         spoken = []
-        for _ in range(4):
+        for _ in range(6):
             t0 = time.time()
-            content, calls, thinking, st = self._stream(msgs, (lambda s: (spoken.append(s), on_sentence(s))) if on_sentence else None)
+            content, calls, thinking, st = self._stream(msgs, (lambda s: (spoken.append(s), on_sentence(s))) if on_sentence else None,
+                                                        mode, on_piece)
             ns = 1e9
             log.get().info("мозг: %.1f с (загрузка %.1f с, prompt %s ток., ответ %s ток. за %.1f с, размышления %d симв., инструменты %d)",
                            time.time() - t0, (st.get("load_duration") or 0) / ns, st.get("prompt_eval_count"),

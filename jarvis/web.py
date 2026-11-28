@@ -1,0 +1,166 @@
+"""Интернет для мозга: погода (Open-Meteo), поиск (DuckDuckGo → Википедия), чтение страниц. Всё бесплатно, без ключей."""
+import html as htmllib
+import re
+import urllib.parse
+from datetime import datetime
+
+import requests
+
+from . import log
+
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/131.0 Safari/537.36", "Accept-Language": "ru,uk;q=0.9,en;q=0.8"}
+
+WMO = {
+    0: "ясно", 1: "в основном ясно", 2: "переменная облачность", 3: "пасмурно", 45: "туман", 48: "изморозь и туман",
+    51: "лёгкая морось", 53: "морось", 55: "сильная морось", 56: "ледяная морось", 57: "сильная ледяная морось",
+    61: "небольшой дождь", 63: "дождь", 65: "сильный дождь", 66: "ледяной дождь", 67: "сильный ледяной дождь",
+    71: "небольшой снег", 73: "снег", 75: "сильный снег", 77: "снежная крупа", 80: "кратковременный дождь",
+    81: "ливень", 82: "сильный ливень", 85: "снегопад", 86: "сильный снегопад", 95: "гроза", 96: "гроза с градом",
+    99: "сильная гроза с градом",
+}
+DAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+
+
+def _t(v):
+    v = round(v)
+    return f"{'+' if v > 0 else ''}{v}°"
+
+
+def geocode(city: str):
+    r = requests.get("https://geocoding-api.open-meteo.com/v1/search",
+                     params={"name": city, "count": 1, "language": "ru", "format": "json"}, timeout=10)
+    r.raise_for_status()
+    res = (r.json().get("results") or [])
+    if not res:
+        # «Кракове» → «Краков»: пробуем без окончания падежа
+        base = re.sub(r"(е|у|а|и|і|ом|ой|ові|еві)$", "", city.strip())
+        if base != city.strip() and len(base) >= 3:
+            return geocode(base)
+        return None
+    g = res[0]
+    return {"name": g.get("name", city), "lat": g["latitude"], "lon": g["longitude"], "country": g.get("country", "")}
+
+
+def weather(city: str, days: int = 1) -> str:
+    """Текст о погоде: сейчас + несколько дней. Подходит и для голоса, и для нейросети."""
+    g = geocode(city)
+    if not g:
+        return f"Не нашёл город «{city}»."
+    days = max(1, min(7, int(days or 1)))
+    r = requests.get("https://api.open-meteo.com/v1/forecast", timeout=10, params={
+        "latitude": g["lat"], "longitude": g["lon"], "timezone": "auto", "forecast_days": max(2, days + 1),
+        "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,precipitation",
+        "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+        "wind_speed_unit": "ms"})
+    r.raise_for_status()
+    d = r.json()
+    c = d.get("current", {})
+    parts = [f"{g['name']}: сейчас {_t(c.get('temperature_2m', 0))}, ощущается как {_t(c.get('apparent_temperature', 0))}, "
+             f"{WMO.get(c.get('weather_code'), 'без осадков')}, ветер {round(c.get('wind_speed_10m', 0))} м/с."]
+    dl = d.get("daily", {})
+    dates = dl.get("time", [])
+    for i in range(1, min(len(dates), days + 1)):
+        dt = datetime.fromisoformat(dates[i])
+        name = "Завтра" if i == 1 else DAYS[dt.weekday()].capitalize()
+        pr = dl.get("precipitation_probability_max", [None] * len(dates))[i]
+        parts.append(f"{name} от {_t(dl['temperature_2m_min'][i])} до {_t(dl['temperature_2m_max'][i])}, "
+                     f"{WMO.get(dl['weather_code'][i], '')}" + (f", осадки {pr}%" if pr is not None else "") + ".")
+    return " ".join(parts)
+
+
+def _clean(s: str) -> str:
+    s = re.sub(r"<[^>]+>", "", s or "")
+    return re.sub(r"\s+", " ", htmllib.unescape(s)).strip()
+
+
+def _ddg_url(href: str) -> str:
+    if "uddg=" in href:
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(href).query).get("uddg")
+        if q:
+            return q[0]
+    return href if href.startswith("http") else "https:" + href if href.startswith("//") else href
+
+
+def parse_ddg_html(text: str):
+    out = []
+    blocks = re.split(r'(?=<a[^>]*class="result__a")', text)[1:]
+    for b in blocks:
+        tag = re.match(r"<a([^>]*)>(.*?)</a>", b, re.S)
+        if not tag:
+            continue
+        href = re.search(r'href="([^"]+)"', tag.group(1))
+        if not href:
+            continue
+        url = _ddg_url(htmllib.unescape(href.group(1)))
+        if "duckduckgo.com/y.js" in url or "ad_provider" in url:  # реклама
+            continue
+        sn = re.search(r'class="result__snippet"[^>]*>(.*?)</(?:a|div|td)>', b, re.S)
+        out.append({"title": _clean(tag.group(2)), "url": url, "snippet": _clean(sn.group(1)) if sn else ""})
+    return out
+
+
+def parse_ddg_lite(text: str):
+    out = []
+    links = re.findall(r"<a[^>]+href=\"([^\"]+)\"[^>]*class=['\"]result-link['\"][^>]*>(.*?)</a>", text, re.S)
+    snips = re.findall(r"class=['\"]result-snippet['\"][^>]*>(.*?)</td>", text, re.S)
+    for i, (href, title) in enumerate(links):
+        out.append({"title": _clean(title), "url": _ddg_url(htmllib.unescape(href)), "snippet": _clean(snips[i]) if i < len(snips) else ""})
+    return out
+
+
+def _wiki(query: str, lang="ru"):
+    r = requests.get(f"https://{lang}.wikipedia.org/w/api.php", headers=UA, timeout=10, params={
+        "action": "query", "list": "search", "srsearch": query, "format": "json", "srlimit": 3, "utf8": 1})
+    r.raise_for_status()
+    out = []
+    for it in r.json().get("query", {}).get("search", []):
+        out.append({"title": it["title"], "url": f"https://{lang}.wikipedia.org/wiki/" + urllib.parse.quote(it["title"].replace(" ", "_")),
+                    "snippet": _clean(it.get("snippet", ""))})
+    return out
+
+
+def search(query: str, n: int = 5):
+    """[{title, url, snippet}] — сначала DuckDuckGo, если он не ответил — Википедия."""
+    res = []
+    try:
+        r = requests.post("https://html.duckduckgo.com/html/", data={"q": query, "kl": "ru-ru"}, headers=UA, timeout=10)
+        if r.ok:
+            res = parse_ddg_html(r.text)
+        if not res:
+            r = requests.get("https://lite.duckduckgo.com/lite/", params={"q": query, "kl": "ru-ru"}, headers=UA, timeout=10)
+            if r.ok:
+                res = parse_ddg_lite(r.text)
+    except Exception as e:  # noqa: BLE001
+        log.get().info("ddg: %s", e)
+    if not res:
+        try:
+            res = _wiki(query)
+        except Exception as e:  # noqa: BLE001
+            log.get().info("wiki: %s", e)
+    return res[:n]
+
+
+def search_text(query: str) -> str:
+    res = search(query)
+    if not res:
+        return "Поиск ничего не нашёл (или интернет недоступен)."
+    lines = []
+    for i, r in enumerate(res, 1):
+        dom = urllib.parse.urlparse(r["url"]).netloc.replace("www.", "")
+        lines.append(f"{i}. {r['title']} ({dom}) — {r['snippet']} [{r['url']}]")
+    return "\n".join(lines)
+
+
+def read_page(url: str, limit: int = 3500) -> str:
+    """Текст веб-страницы без разметки (для ответа на вопрос по найденной ссылке)."""
+    r = requests.get(url, headers=UA, timeout=12)
+    r.raise_for_status()
+    t = r.text
+    t = re.sub(r"(?is)<(script|style|noscript|svg|header|footer|nav|form)[^>]*>.*?</\1>", " ", t)
+    m = re.search(r"(?is)<(article|main)[^>]*>(.*?)</\1>", t)
+    if m and len(_clean(m.group(2))) > 400:
+        t = m.group(2)
+    t = re.sub(r"(?i)<br\s*/?>|</p>|</h\d>|</li>", "\n", t)
+    text = _clean(t)
+    return text[:limit] + ("…" if len(text) > limit else "")

@@ -88,6 +88,7 @@ class AppEntry:
     target: str  # что запускать: путь, URL или shell:AppsFolder\…
     kind: str = "app"  # app / game / site / builtin
     process: str = ""  # имя процесса для «закрой …»
+    folder: str = ""   # папка игры (Steam) — чтобы закрыть её процессы
 
 
 # Как люди называют программы голосом → как они называются в системе.
@@ -307,12 +308,14 @@ def _steam_games():
                 continue
             aid = re.search(r'"appid"\s+"(\d+)"', t)
             name = re.search(r'"name"\s+"([^"]+)"', t)
+            inst = re.search(r'"installdir"\s+"([^"]+)"', t)
             if not aid or not name:
                 continue
             n = name.group(1)
             if re.search(r"(redistributable|steamworks|proton|runtime|dedicated server|sdk\b)", n, re.I):
                 continue
-            yield AppEntry(n, f"steam://rungameid/{aid.group(1)}", "game")
+            folder = os.path.join(apps, "common", inst.group(1)) if inst else ""
+            yield AppEntry(n, f"steam://rungameid/{aid.group(1)}", "game", "", folder)
 
 
 def running_processes():

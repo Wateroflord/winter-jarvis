@@ -213,6 +213,8 @@ class MicWorker(threading.Thread):
         self.peak = 0.0            # самый громкий кадр с момента открытия
         self.silent = False        # микрофон присылает полную тишину (выключен?)
         self._stat_peak, self._stat_phrases, self._stat_t = 0.0, 0, 0.0
+        self.capturing = False     # «держи и говори»: пишем всё подряд, без нарезки на фразы
+        self._cap = []
         self._restart = threading.Event()
         self._frames: queue.Queue = queue.Queue(maxsize=200)
         cfg.on_change(self._on_cfg)
@@ -229,6 +231,19 @@ class MicWorker(threading.Thread):
     def force_listen(self, seconds: float):
         self.force_until = time.time() + seconds
         self._restart.set()
+
+    def capture_start(self):
+        self._cap = []
+        self.muted_until = 0.0
+        self.seg.reset()
+        self.capturing = True
+        if not self.is_open:
+            self.force_listen(120)
+
+    def capture_stop(self) -> np.ndarray:
+        self.capturing = False
+        cap, self._cap = self._cap, []
+        return np.concatenate(cap).astype(np.float32) if cap else np.zeros(0, dtype=np.float32)
 
     def mute_for(self, seconds: float):
         self.muted_until = max(self.muted_until, time.time() + seconds)
@@ -310,6 +325,10 @@ class MicWorker(threading.Thread):
                     carry = np.concatenate([carry, chunk])
                     while len(carry) >= FRAME:
                         frame, carry = carry[:FRAME], carry[FRAME:]
+                        if self.capturing:
+                            self._cap.append(frame)
+                            self.level = min(1.0, float(np.sqrt(np.mean(np.square(frame)))) * 12)
+                            continue
                         if time.time() < self.muted_until:
                             self.seg.reset()
                             self.level = 0.0

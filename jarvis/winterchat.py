@@ -98,13 +98,18 @@ class WinterChat(threading.Thread):
         self.status = "ok"
 
     def run(self):
+        last = None
         while self.running:
             try:
                 self.poll_once()
             except Exception as e:  # noqa: BLE001
                 self.status = "сервер недоступен"
-                log.get().info("winter chat poll: %s", e)
-            time.sleep(20)
+                if last != self.status:  # пишем в журнал один раз, а не каждые 20 секунд
+                    log.get().info("winter chat: сервер недоступен (%s)", e.__class__.__name__)
+            if last != self.status and self.status == "ok" and last is not None:
+                log.get().info("winter chat: снова на связи")
+            last = self.status
+            time.sleep(20 if self.status == "ok" else 60)
 
     def read_aloud(self) -> str:
         if self.status != "ok":

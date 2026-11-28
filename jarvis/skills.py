@@ -1,4 +1,6 @@
 """Действия на компьютере: программы, громкость, музыка, поиск, питание."""
+import os
+import re
 import urllib.parse
 import webbrowser
 
@@ -120,16 +122,25 @@ class Apps:
     def close(self, spoken: str):
         q = normalize(spoken)
         target = ALIASES.get(q, spoken)
+        entry, es = self.index.find(spoken)
+        # Игра Steam: закрываем всё, что запущено из её папки (exe у игр часто называется не как игра).
+        if entry is not None and entry.folder and es >= 0.72:
+            n = _kill_in_folder(entry.folder)
+            if n:
+                log.get().info("close %s: %d процессов из %s", entry.name, n, entry.folder)
+                return True, entry.name
         procs = running_processes()
         best, score = None, 0.0
-        entry, es = self.index.find(spoken)
-        names = [target, spoken] + ([entry.process] if entry is not None and entry.process else [])
+        names = [target, spoken] + ([entry.process, entry.name] if entry is not None and es >= 0.72 else [])
         for pname in procs:
             for n in names:
-                s = similarity(n, pname)
+                if not n:
+                    continue
+                s = max(similarity(n, pname), similarity(pname, n))
                 if s > score:
                     best, score = pname, s
         if not best or score < 0.78:
+            log.get().info("close %r: не нашёл (лучшее %s %.2f)", spoken, best, score)
             return False, f"Не нашёл запущенную программу «{spoken}»."
         n = 0
         for p in procs[best]:
@@ -138,7 +149,54 @@ class Apps:
                 n += 1
             except Exception:  # noqa: BLE001
                 pass
+        log.get().info("close %r → %s (%.2f), процессов %d", spoken, best, score, n)
         return n > 0, best
+
+
+def _kill_in_folder(folder: str) -> int:
+    import psutil
+    folder = os.path.normcase(os.path.abspath(folder))
+    n = 0
+    for p in psutil.process_iter(["exe", "name"]):
+        try:
+            exe = p.info.get("exe") or ""
+            if exe and os.path.normcase(exe).startswith(folder + os.sep):
+                p.terminate()
+                n += 1
+        except Exception:  # noqa: BLE001
+            continue
+    return n
+
+
+FOLDERS = {
+    "загрузки": "Downloads", "завантаження": "Downloads", "загрузок": "Downloads", "документы": "Documents",
+    "документи": "Documents", "рабочий стол": "Desktop", "робочий стіл": "Desktop", "изображения": "Pictures",
+    "картинки": "Pictures", "фото": "Pictures", "скриншоты": "Pictures/Jarvis", "музыка": "Music", "музыку": "Music",
+    "видео": "Videos", "відео": "Videos",
+}
+
+
+def open_folder(name: str):
+    """«загрузки», «документы» … или путь к папке. → (успех, что сказать)."""
+    n = normalize(name)
+    n = re.sub(r"^(папку|папка|теку|каталог)\s+", "", n)
+    home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+    path = None
+    for k, sub in FOLDERS.items():
+        if n.startswith(k):
+            path = os.path.join(home, *sub.split("/"))
+            break
+    if path is None and (os.path.isabs(name.strip()) or re.match(r"^[a-zA-Z]:", name.strip())):
+        path = name.strip()
+    if path is None:
+        m = re.match(r"^(диск|диска)\s+([a-zа-я])$", n)
+        if m:
+            letter = {"с": "C", "д": "D", "е": "E", "ф": "F"}.get(m.group(2), m.group(2).upper())
+            path = f"{letter}:\\"
+    if not path or not os.path.exists(path):
+        return False, f"Не нашёл папку «{name}»."
+    winapi.open_target(path)
+    return True, os.path.basename(path.rstrip("/\\")) or path
 
 
 def web_search(query: str, site: str = "google"):

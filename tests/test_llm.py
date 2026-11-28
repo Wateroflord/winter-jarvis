@@ -52,3 +52,18 @@ def test_stream_tool_call(monkeypatch):
     ans = o.chat("открой стим", lambda n, a: ran.append((n, a)) or "ok")
     assert ran == [("open_app", {"name": "Steam"})]
     assert ans == "Открыл Steam."
+
+
+def test_system_prompt_persona_memory():
+    class Mem:
+        def prompt_block(self):
+            return "Что ты знаешь о пользователе:\n- Зовут Макс"
+    o = llm.Ollama(Cfg(llm_model="x", llm_persona="sassy", address="бро", home_city="Краков"), memory=Mem())
+    v = o.system_prompt("RTX", "voice")
+    assert "дерзкий" in v and "бро" in v and "Краков" in v and "Зовут Макс" in v and "ГОЛОСОМ" in v
+    c = o.system_prompt("RTX", "chat")
+    assert "ТЕКСТОВОМ" in c and "ГОЛОСОМ" not in c
+    o2 = llm.Ollama(Cfg(llm_model="x"))
+    assert "британской иронией" in o2.system_prompt()
+    names = [t["function"]["name"] for t in o2._body([], mode="voice")["tools"]]
+    assert "weather" in names and "remember" in names and "type_text" in names

@@ -1,0 +1,37 @@
+from jarvis import web
+
+DDG = """<div class="result"><h2 class="result__title">
+<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fru.wikipedia.org%2Fwiki%2F%D0%9A%D1%80%D0%B0%D0%BA%D0%BE%D0%B2&amp;rut=abc">Краков — <b>Википедия</b></a></h2>
+<a class="result__snippet" href="x">Краков — город на юге <b>Польши</b>.</a></div>
+<div class="result"><a class="result__a" href="https://duckduckgo.com/y.js?ad_provider=1">Реклама</a></div>
+<div class="result"><h2><a href="https://example.com/a" class="result__a">Второй</a></h2><div class="result__snippet">Текст 2</div></div>"""
+
+
+def test_parse_ddg_html():
+    res = web.parse_ddg_html(DDG)
+    assert res[0] == {"title": "Краков — Википедия", "url": "https://ru.wikipedia.org/wiki/Краков",
+                      "snippet": "Краков — город на юге Польши."}
+    assert len(res) == 2 and res[1]["url"] == "https://example.com/a" and res[1]["snippet"] == "Текст 2"
+
+
+def test_weather_text(monkeypatch):
+    class R:
+        def __init__(self, d):
+            self.d = d
+
+        def json(self):
+            return self.d
+
+        def raise_for_status(self):
+            pass
+
+    def fake_get(url, params=None, **k):
+        if "geocoding" in url:
+            return R({"results": [{"name": "Краков", "latitude": 50.06, "longitude": 19.94}]})
+        return R({"current": {"temperature_2m": -2.4, "apparent_temperature": -6.1, "weather_code": 71, "wind_speed_10m": 3.6},
+                  "daily": {"time": ["2026-11-28", "2026-11-29"], "temperature_2m_min": [-5, -4.6],
+                            "temperature_2m_max": [0, 1.2], "weather_code": [71, 3], "precipitation_probability_max": [80, 10]}})
+
+    monkeypatch.setattr(web.requests, "get", fake_get)
+    t = web.weather("Кракове")
+    assert t == "Краков: сейчас −2°, ощущается как −6°, небольшой снег, ветер 4 м/с. Завтра от −5° до +1°, пасмурно, осадки 10%.".replace("−", "-")

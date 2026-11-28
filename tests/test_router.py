@@ -102,3 +102,35 @@ def test_yes_no():
     assert yes_no("нет") is False
     assert yes_no("не надо") is False
     assert yes_no("открой стим") is None
+
+
+@pytest.mark.parametrize("text,name,args", [
+    ("открой чат", "chat_open", {}),
+    ("запомни что меня зовут макс", "remember", {"text": "меня зовут макс"}),
+    ("запам'ятай, що я люблю піцу", "remember", {"text": "я люблю піцу"}),
+    ("забудь про пиццу", "forget", {"text": "пиццу"}),
+    ("что ты обо мне знаешь", "memory", {}),
+    ("какая погода", "weather", {"city": "", "days": 1}),
+    ("какая погода в кракове", "weather", {"city": "кракове", "days": 1}),
+    ("яка погода у львові на тиждень", "weather", {"city": "львові", "days": 7}),
+    ("будет ли дождь завтра", "weather", None),
+    ("выключи компьютер через 30 минут", "shutdown_timer", {"seconds": 1800}),
+    ("отмени выключение", "shutdown_cancel", {}),
+    ("не выключай компьютер", "shutdown_cancel", {}),
+    ("сверни все окна", "window", {"action": "show_desktop"}),
+    ("сверни окно", "window", {"action": "minimize"}),
+    ("закрой окно", "window", {"action": "close"}),
+    ("напечатай привет как дела", "type", {"text": "привет как дела"}),
+    ("открой папку загрузки", "open", {"name": "папку загрузки"}),
+])
+def test_match_new(text, name, args):
+    got = m(text)
+    assert got is not None, text
+    assert got[0] == name, (text, got)
+    if args is not None:
+        assert got[1] == args, (text, got)
+
+
+def test_not_who():
+    assert m("якщо ти можеш сказати йому взломай") is None or m("якщо ти можеш сказати йому взломай")[0] != "who"
+    assert m("открой винтер чат") == ("open", {"name": "винтер чат"})

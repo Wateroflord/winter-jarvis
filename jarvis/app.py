@@ -45,6 +45,7 @@ class App(QObject):
         self.qapp.setWindowIcon(QIcon(str(resource("assets/icon/icon.png"))))
         self.settings_dlg = None
         self.gui_threads = []
+        self._chat = None
         self.server = None
         self.hotkeys = None
         self.tray = None
@@ -115,7 +116,8 @@ class App(QObject):
     def register_hotkeys(self):
         if self.hotkeys is not None:
             self.hotkeys.register({"listen": self.cfg.get("hotkey_listen"), "hud": self.cfg.get("hotkey_hud"),
-                                   "edit": self.cfg.get("hotkey_edit"), "mute": self.cfg.get("hotkey_mute")})
+                                   "edit": self.cfg.get("hotkey_edit"), "mute": self.cfg.get("hotkey_mute"),
+                                   "chat": self.cfg.get("hotkey_chat"), "ptt": self.cfg.get("hotkey_ptt")})
 
     def on_hotkey(self, name):
         if name == "listen":
@@ -126,6 +128,11 @@ class App(QObject):
             self.hud.toggle_edit()
         elif name == "mute":
             self.assistant.set_listening(not self.cfg.get("listening"))
+        elif name == "chat":
+            self.chat_window().toggle()
+        elif name == "ptt":
+            self.chat_window()  # окно должно существовать, чтобы принять текст
+            self.assistant.ptt_start(winapi.parse_hotkey(self.cfg.get("hotkey_ptt"))[1])
 
     # --- окна -----------------------------------------------------------------------------------
     def show_settings(self, tab=None):
@@ -137,6 +144,15 @@ class App(QObject):
         self.settings_dlg.showNormal()
         self.settings_dlg.raise_()
         self.settings_dlg.activateWindow()
+
+    def chat_window(self):
+        if self._chat is None:
+            from .ui.chat import ChatWindow
+            self._chat = ChatWindow(self)
+        return self._chat
+
+    def show_chat(self):
+        self.chat_window().open()
 
     def show_welcome(self):
         from .ui.settings import WelcomeDialog
@@ -164,6 +180,8 @@ class App(QObject):
             self.hud.handle_command(payload or {})
         elif kind == "settings":
             self.show_settings()
+        elif kind == "chat":
+            self.show_chat()
         elif kind == "notify" and self.tray:
             self.tray.notify(str(payload))
         elif kind == "resume_brain":
@@ -351,7 +369,44 @@ def _smoke_finish(app, out):
             app.qapp.processEvents()
             time.sleep(0.03)
         app.settings_dlg.grab().save(os.path.join(out, "settings_mic.png"), "PNG")
+        app.assistant.memory.add("Меня зовут Тестер")
+        app.settings_dlg.open_tab("Мозг")
+        for _ in range(10):
+            app.qapp.processEvents()
+            time.sleep(0.03)
+        app.settings_dlg.grab().save(os.path.join(out, "settings_brain.png"), "PNG")
+        app.settings_dlg.open_tab("Память")
+        for _ in range(10):
+            app.qapp.processEvents()
+            time.sleep(0.03)
+        app.settings_dlg.grab().save(os.path.join(out, "settings_memory.png"), "PNG")
         app.settings_dlg.close()
+        # чат: без Ollama должен честно сказать, что мозг не установлен, и не зависнуть
+        chat = app.chat_window()
+        chat.open()
+        chat.send("Привет")
+        for _ in range(300):
+            app.qapp.processEvents()
+            if not chat.busy:
+                break
+            time.sleep(0.05)
+        chat_reply = chat.msgs[-1]["text"] if chat.msgs else ""
+        if chat.busy or not chat_reply.startswith("⚠"):
+            ERRORS.append(f"чат без мозга ответил странно: busy={chat.busy} {chat_reply!r}")
+        chat.msgs = [
+            {"role": "user", "text": "Какая погода завтра в Кракове?", "voice": True},
+            {"role": "jarvis", "tools": ["смотрю погоду: Краков"],
+             "text": "Завтра в Кракове **от −5° до +1°**, пасмурно, осадки 10%.\n\n- Утром: туман\n- Вечером: снег\n\n"
+                     "Шарф не забудь, герой."},
+            {"role": "user", "text": "напиши функцию на питоне, которая складывает два числа"},
+            {"role": "jarvis", "tools": [], "text": "Держи:\n\n```python\ndef add(a, b):\n    return a + b\n```"},
+        ]
+        chat.render()
+        for _ in range(10):
+            app.qapp.processEvents()
+            time.sleep(0.03)
+        chat.grab().save(os.path.join(out, "chat.png"), "PNG")
+        chat.hide()
     except Exception:  # noqa: BLE001
         ERRORS.append(traceback.format_exc())
     try:
@@ -373,6 +428,7 @@ def _smoke_finish(app, out):
            "widgets_visible": [w for w, x in app.hud.widgets.items() if x.isVisible()],
            "mic_error": app.assistant.mic.error, "sensors": bool(app.sensors.snapshot),
            "hotkeys_failed": app.hotkeys.failed if app.hotkeys else None, "hotkey_delivered": hotkey_ok, "voice_command": e2e, "gui_thread_ok": gui_thread_ok,
+           "chat_reply": (app._chat.msgs[1]["text"] if app._chat and len(app._chat.msgs) > 1 else None),
            "media_ok": app.media.ok, "media": app.media.info, "apps": len(app.assistant.apps.index.entries),
            "stt": [app.assistant.stt.loaded_name, app.assistant.stt.device], "tts": app.assistant.tts.voice_name}
     with open(os.path.join(out, "smoke.json"), "w", encoding="utf-8") as f:

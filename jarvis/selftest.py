@@ -23,13 +23,15 @@ def run(argv):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     rep = {"python": sys.version, "frozen": bool(getattr(sys, "frozen", False)), "checks": {}, "errors": []}
 
-    def check(name, fn):
+    def check(name, fn, soft=False):
         t = time.time()
         try:
             res = fn()
             rep["checks"][name] = {"ok": True, "result": res, "sec": round(time.time() - t, 2)}
         except Exception as e:  # noqa: BLE001
-            rep["checks"][name] = {"ok": False, "error": f"{e.__class__.__name__}: {e}", "sec": round(time.time() - t, 2)}
+            # soft — внешний сервис (погода, поиск): его сбой не мешает выпуску, но видно в отчёте
+            rep["checks"][name] = {"ok": soft, "soft_fail": soft, "error": f"{e.__class__.__name__}: {e}",
+                                   "sec": round(time.time() - t, 2)}
             rep["errors"].append(f"{name}: {traceback.format_exc()}")
 
     mods = ["numpy", "sounddevice", "psutil", "requests", "faster_whisper", "ctranslate2", "onnxruntime", "piper",
@@ -56,6 +58,27 @@ def run(argv):
         return [pypi_wheel_url(p, min_version=lo, below=hi)[2] for p, lo, hi in PACKAGES]
     if "--no-models" not in argv:
         check("gpu pack files", gpu_urls)
+
+    if "--no-models" not in argv:
+        from jarvis import web
+
+        def weather():
+            t = web.weather("Краков", 2)
+            if "сейчас" not in t:
+                raise AssertionError(t)
+            return t
+        check("internet: weather", weather, soft=True)
+
+        def search():
+            r = web.search("Baldur's Gate 3 Larian")
+            if not r:
+                raise AssertionError("пусто")
+            return [x["title"] for x in r]
+        check("internet: search", search, soft=True)
+
+        def page():
+            return web.read_page("https://ru.wikipedia.org/wiki/Краков")[:200]
+        check("internet: read page", page, soft=True)
 
     def audio_devices():
         from jarvis.audio import devices

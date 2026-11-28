@@ -15,6 +15,27 @@ if IS_WINDOWS:
     user32.keybd_event.argtypes = [wintypes.BYTE, wintypes.BYTE, wintypes.DWORD, ctypes.c_void_p]
     user32.GetForegroundWindow.restype = wintypes.HWND
     user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+    user32.GetAsyncKeyState.restype = ctypes.c_short
+    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+
+    class _KEYBDINPUT(ctypes.Structure):
+        _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+    class _MOUSEINPUT(ctypes.Structure):
+        _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("mouseData", wintypes.DWORD), ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+    class _INPUTUNION(ctypes.Union):
+        _fields_ = [("ki", _KEYBDINPUT), ("mi", _MOUSEINPUT)]
+
+    class _INPUT(ctypes.Structure):
+        _fields_ = [("type", wintypes.DWORD), ("u", _INPUTUNION)]
+
+    user32.SendInput.argtypes = [wintypes.UINT, ctypes.POINTER(_INPUT), ctypes.c_int]
 else:
     user32 = None
 
@@ -148,3 +169,74 @@ def set_dpi_awareness():
 
 def is_frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
+
+
+def key_down(vk: int) -> bool:
+    """Зажата ли клавиша прямо сейчас (для «держи и говори»)."""
+    if not IS_WINDOWS or not vk:
+        return False
+    return bool(user32.GetAsyncKeyState(vk) & 0x8000)
+
+
+def type_text(text: str):
+    """Печатает текст в активное окно (любой язык, через Unicode-ввод)."""
+    if not IS_WINDOWS:
+        return
+    KEYEVENTF_UNICODE, KEYEVENTF_KEYUP = 0x0004, 0x0002
+    for ch in text:
+        if ch == "\n":
+            press_key(0x0D)
+            continue
+        codes = ch.encode("utf-16-le")
+        for i in range(0, len(codes), 2):
+            code = int.from_bytes(codes[i:i + 2], "little")
+            arr = (_INPUT * 2)()
+            for j, flags in enumerate((KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)):
+                arr[j].type = 1
+                arr[j].u.ki = _KEYBDINPUT(0, code, flags, 0, 0)
+            user32.SendInput(2, arr, ctypes.sizeof(_INPUT))
+
+
+def foreground_pid() -> int:
+    if not IS_WINDOWS:
+        return 0
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), ctypes.byref(pid))
+    return int(pid.value)
+
+
+def window(action: str) -> bool:
+    """Действия с активным окном: minimize / maximize / restore / close; show_desktop — свернуть всё."""
+    if not IS_WINDOWS:
+        return False
+    if action in ("show_desktop", "minimize_all"):
+        VK_LWIN, VK_D = 0x5B, 0x44
+        user32.keybd_event(VK_LWIN, 0, 0, None)
+        user32.keybd_event(VK_D, 0, 0, None)
+        user32.keybd_event(VK_D, 0, 2, None)
+        user32.keybd_event(VK_LWIN, 0, 2, None)
+        return True
+    h = user32.GetForegroundWindow()
+    if not h:
+        return False
+    if action == "minimize":
+        user32.ShowWindow(h, 6)   # SW_MINIMIZE
+    elif action == "maximize":
+        user32.ShowWindow(h, 3)   # SW_MAXIMIZE
+    elif action == "restore":
+        user32.ShowWindow(h, 9)   # SW_RESTORE
+    elif action == "close":
+        user32.PostMessageW(h, 0x0010, 0, 0)  # WM_CLOSE — как крестик, программа может спросить «сохранить?»
+    else:
+        return False
+    return True
+
+
+def shutdown_in(seconds: int):
+    if IS_WINDOWS:
+        subprocess.Popen(["shutdown", "/s", "/t", str(int(seconds))], creationflags=0x08000000)
+
+
+def cancel_shutdown():
+    if IS_WINDOWS:
+        subprocess.Popen(["shutdown", "/a"], creationflags=0x08000000)

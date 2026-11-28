@@ -22,6 +22,8 @@ class Tray(QSystemTrayIcon):
         self.a_hud.triggered.connect(ctx.hud.toggle_visible)
         self.a_edit = QAction(f"Настроить HUD  ({cfg.get('hotkey_edit')})")
         self.a_edit.triggered.connect(ctx.hud.toggle_edit)
+        self.a_chat = QAction(f"Чат с Джарвисом  ({cfg.get('hotkey_chat')})")
+        self.a_chat.triggered.connect(lambda: ctx.show_chat())
         self.a_settings = QAction("Настройки…")
         self.a_settings.triggered.connect(lambda: ctx.show_settings())
         self.a_mute = QAction(f"Не слушать (пауза)  ({cfg.get('hotkey_mute')})")
@@ -32,7 +34,7 @@ class Tray(QSystemTrayIcon):
         cfg.on_change(lambda k, v: self.sync.emit() if k == "listening" else None)
         self.a_quit = QAction("Выход")
         self.a_quit.triggered.connect(ctx.quit)
-        for a in (self.a_listen, self.a_hud, self.a_edit, self.a_settings):
+        for a in (self.a_chat, self.a_listen, self.a_hud, self.a_edit, self.a_settings):
             m.addAction(a)
         m.addSeparator()
         m.addAction(self.a_mute)

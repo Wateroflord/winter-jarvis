@@ -1,14 +1,16 @@
 """Джарвис целиком: слушает → понимает → делает → отвечает голосом. Состояния показывает HUD."""
 import random
+import re
 import threading
 import time
 from datetime import datetime
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from . import log, router, skills, winapi
+from . import log, router, skills, web, winapi
 from .audio import MicWorker, beep, normalize_phrase, set_output_config
 from .llm import MONTHS, WEEKDAYS, Ollama
+from .memory import Memory
 from .router import yes_no
 from . import stt as stt_mod
 from .stt import STT
@@ -35,6 +37,7 @@ class Assistant(QObject):
     gui_action = Signal(str, object)   # действия, которые нужно сделать в окне (скриншот, HUD, настройки)
     timers_changed = Signal()
     progress = Signal(str, float)      # что загружается, доля
+    ptt_text = Signal(str)             # «держи и говори»: распознанный текст для чата
 
     def __init__(self, cfg, sensors, media, chat):
         super().__init__()
@@ -46,7 +49,12 @@ class Assistant(QObject):
         self.mic = MicWorker(cfg)
         self.stt = STT(cfg)
         self.tts = TTS(cfg, on_start=self._tts_start, on_end=self._tts_end)
-        self.llm = Ollama(cfg)
+        self.memory = Memory()
+        self.llm = Ollama(cfg, memory=self.memory)          # голосовой разговор
+        self.chat_llm = Ollama(cfg, memory=self.memory)     # текстовый чат (своя история)
+        self._ptt_timer = None
+        self._ptt_vk = 0
+        self._ptt_button = False
         self.apps = skills.Apps()
         self.state = "loading"
         self.detail = STATE_TEXT["loading"]
@@ -225,6 +233,59 @@ class Assistant(QObject):
         beep("start")
         self._set_state("listening")
 
+    # --- «держи и говори» (в чат) ----------------------------------------------------------------
+    def ptt_start(self, vk: int):
+        if not self.ready_stt:
+            beep("error")
+            self.reply(f"Подождите, я ещё не готов: {self.loading_text()}.", followup=False)
+            return
+        if self._ptt_timer is not None and self._ptt_timer.isActive():
+            return
+        self.tts.stop_speaking()
+        self.mic.capture_start()
+        beep("start")
+        self._set_state("listening", "Говорите… отпустите клавиши — отправлю в чат")
+        self._ptt_vk, self._ptt_t0 = vk, time.time()
+        self._ptt_button = vk == 0
+        if self._ptt_timer is None:
+            self._ptt_timer = QTimer(self)
+            self._ptt_timer.setInterval(40)
+            self._ptt_timer.timeout.connect(self._ptt_poll)
+        self._ptt_timer.start()
+
+    def ptt_release(self):
+        """Кнопка 🎙 в чате отпущена."""
+        self._ptt_button = False
+
+    def _ptt_poll(self):
+        held = winapi.key_down(self._ptt_vk) if self._ptt_vk else self._ptt_button
+        if held and time.time() - self._ptt_t0 < 90:
+            return
+        self._ptt_timer.stop()
+        audio = self.mic.capture_stop()
+        if not self.cfg.get("listening"):
+            self.mic.force_until = 0
+        beep("done")
+        if len(audio) < 16000 * 0.3:
+            self._idle()
+            return
+        self._set_state("thinking", "Распознаю…")
+        threading.Thread(target=self._ptt_transcribe, args=(audio,), name="ptt", daemon=True).start()
+
+    def _ptt_transcribe(self, audio):
+        try:
+            text = self.stt.transcribe(normalize_phrase(audio))
+        except Exception as e:  # noqa: BLE001
+            log.get().warning("ptt stt: %s", e)
+            text = ""
+        found, rest = split_wake(text, self.cfg.get("wake_words") or [])
+        if found and rest:
+            text = rest
+        log.get().info("ptt: %.1fs → %d симв.", len(audio) / 16000, len(text))
+        self._idle()
+        if text:
+            self.ptt_text.emit(text)
+
     def set_listening(self, on: bool, speak=True):
         """Кнопка «Не слушать»: микрофон полностью закрывается."""
         self.cfg.set("listening", bool(on))
@@ -326,6 +387,12 @@ class Assistant(QObject):
                 self.reply(f"Таймер на {say_duration(sec)} запущен.", followup=False)
                 return
         intent = router.match(cmd)
+        first = re.split(r"(?<=[.!?…])\s+", cmd.strip())[0]
+        if first != cmd.strip():
+            # «Закрой Steam. Закрой.» / «Открой Baldur's Gate 3. А, че раз?» — команда в первой фразе
+            fi = router.match(first)
+            if fi and (intent is None or fi.name in ("open", "close", "volume", "media", "search", "timer")):
+                intent = fi
         if intent:
             log.get().info("intent %s %s", intent.name, intent.args)
             self._set_state("thinking")
@@ -419,6 +486,46 @@ class Assistant(QObject):
             return "скриншот сохранён в Изображения/Jarvis"
         if name == "system_status":
             return self.sensors.describe() if self.sensors else "нет данных"
+        if name == "open_folder":
+            ok, what = skills.open_folder(str(args.get("name", "")))
+            return f"открыта папка {what}" if ok else what
+        if name == "open_url":
+            url = str(args.get("url", "")).strip()
+            if not re.match(r"^https?://", url):
+                url = "https://" + url
+            winapi.open_target(url)
+            return "ссылка открыта"
+        if name == "internet_search":
+            return web.search_text(str(args.get("query", "")))
+        if name == "read_webpage":
+            try:
+                return web.read_page(str(args.get("url", "")))
+            except Exception as e:  # noqa: BLE001
+                return f"не открылась: {e}"
+        if name == "weather":
+            city = str(args.get("city") or "").strip() or (self.cfg.get("home_city") or "").strip()
+            if not city:
+                return "город неизвестен: спроси у пользователя город или попроси указать его в настройках"
+            return web.weather(city, int(args.get("days") or 1))
+        if name == "window":
+            return "готово" if winapi.window(str(args.get("action", ""))) else "не получилось"
+        if name == "type_text":
+            text = str(args.get("text", ""))
+            threading.Timer(0.6, winapi.type_text, args=(text,)).start()
+            return "напечатаю в активное окно"
+        if name == "shutdown_timer":
+            mins = int(args.get("minutes") or 0)
+            if mins <= 0:
+                winapi.cancel_shutdown()
+                return "запланированное выключение отменено"
+            winapi.shutdown_in(mins * 60)
+            return f"компьютер выключится через {say_duration(mins * 60)}"
+        if name == "remember":
+            return self.memory.add(str(args.get("fact", "")))
+        if name == "forget":
+            return self.memory.forget(str(args.get("what", "")))
+        if name == "read_winter_chat":
+            return self.chat.read_aloud() if self.chat else "Winter Chat недоступен"
         if name == "power":
             a = str(args.get("action", ""))
             if a == "lock":
@@ -477,6 +584,49 @@ class Assistant(QObject):
         elif n == "listen_on":
             self.set_listening(True, speak=False)
             self.reply("Слушаю.", followup=False)
+        elif n == "chat_open":
+            self.gui_action.emit("chat", None)
+            self.reply("Открываю чат.", followup=False)
+        elif n == "remember":
+            m = re.search(r"(?i)(?:запомни(?:те)?|запам.?ятай(?:те)?|запиши себе|запиши в память|занеси в память)[,:]?\s*"
+                          r"(?:что |що |то что |про то что )?(.+)$", self.last_heard)
+            res = self.memory.add(m.group(1) if m else args["text"])
+            self.reply("Я это уже знаю." if res == "уже помню" else "Запомнил.", followup=False)
+        elif n == "forget":
+            res = self.memory.forget(args.get("text") or "")
+            self.reply("Такого не помню." if res.startswith("такого") else ("Забыл всё." if res.startswith("забыл всё") else "Забыл."),
+                       followup=False)
+        elif n == "memory":
+            self.reply(self.memory.describe())
+        elif n == "weather":
+            city = args.get("city") or (self.cfg.get("home_city") or "").strip()
+            if not city:
+                self.reply(f"В каком городе, {a}? Можно указать свой город в настройках, вкладка «Мозг».")
+                return
+            try:
+                self.reply(web.weather(city, args.get("days", 1)), followup=False)
+            except Exception as e:  # noqa: BLE001
+                log.get().warning("weather: %s", e)
+                self.reply("Не получилось узнать погоду — нет связи с сервером погоды.", followup=False)
+        elif n == "shutdown_timer":
+            sec = args["seconds"]
+            winapi.shutdown_in(sec)
+            t = datetime.fromtimestamp(time.time() + sec).strftime("%H:%M")
+            self.reply(f"Выключу компьютер через {say_duration(sec)}, в {t}. Передумаете — скажите «отмени выключение».",
+                       followup=False)
+        elif n == "shutdown_cancel":
+            winapi.cancel_shutdown()
+            self.pending_power = None
+            self.reply("Выключение отменено.", followup=False)
+        elif n == "window":
+            ok = winapi.window(args["action"])
+            self.reply({"show_desktop": "Сворачиваю всё.", "minimize": "Свернул.", "maximize": "Развернул.",
+                        "close": "Закрываю окно."}.get(args["action"], "Готово.") if ok else "Не получилось.", followup=False)
+        elif n == "type":
+            m = re.search(r"(?i)(?:напечатай|набери|надрукуй|напиши текстом|введи текст|впиши)[,:]?\s+(.+)$", self.last_heard)
+            text = m.group(1).strip() if m else args["text"]
+            threading.Timer(0.4, winapi.type_text, args=(text,)).start()
+            self._idle()
         elif n == "settings":
             self.gui_action.emit("settings", None)
             self.reply("Открываю настройки.", followup=False)
@@ -516,6 +666,9 @@ class Assistant(QObject):
             skills.web_search(args["query"], args.get("site", "google"))
             where = "на YouTube" if args.get("site") == "youtube" else "в интернете"
             self.reply(f"Ищу {where}: {args['query']}.", followup=False)
+        elif n == "open" and re.match(r"^(папк|теку|каталог|диск )", args["name"]):
+            ok, what = skills.open_folder(args["name"])
+            self.reply(f"Открываю {what}." if ok else what, followup=False)
         elif n == "open":
             ok, what = self.apps.open(args["name"])
             self.reply(f"Открываю {what}." if ok else what, followup=not ok)
