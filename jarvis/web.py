@@ -267,6 +267,7 @@ def ollama_search(query: str, n: int = 5):
         code = r.status_code
         if r.ok:
             return _ollama_results(r.json(), n), code
+        log.get().info("ollama %s: HTTP %s %s", path, code, re.sub(r"\s+", " ", r.text or "")[:300])
         if code in (401, 403):  # не выполнен вход — второй путь не поможет
             url = _signin_from(r)
             if url and url != _state.get("signin_url"):
@@ -274,6 +275,8 @@ def ollama_search(query: str, n: int = 5):
                 _state["signin_url"] = url
             elif not _state.get("signin_url"):
                 ollama_signin_url()
+            break
+        if code != 404:  # маршрут есть, но ответ плохой (лимит, сбой) — старое имя маршрута не поможет
             break
     key = str(_cfg("ollama_api_key", "")).strip()
     if key:
