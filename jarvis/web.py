@@ -1,6 +1,5 @@
-"""Интернет для мозга: погода (Open-Meteo), поиск (Bing RSS / DuckDuckGo / Yahoo … → Википедия), чтение страниц. Всё бесплатно, без ключей."""
+"""Интернет для мозга: погода (Open-Meteo), поиск (веб-поиск Ollama → DuckDuckGo/Yahoo/Bing → Википедия), чтение страниц. Всё бесплатно, без ключей."""
 import html as htmllib
-import json
 import re
 import time
 import urllib.parse
@@ -10,16 +9,24 @@ import requests
 
 from . import log
 
-UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
-                    "Chrome/131.0 Safari/537.36", "Accept-Language": "ru,uk;q=0.9,en;q=0.8"}
+# Представляемся честно (без маскировки под браузер): если сайт не хочет отвечать программам — не обходим это.
+UA = {"User-Agent": "Mozilla/5.0 (compatible; WinterJarvis/1.0; +https://github.com/Wateroflord/winter-jarvis)",
+      "Accept-Language": "ru,uk;q=0.9,en;q=0.8"}
+WIKI_UA = UA
 
-# Википедия требует «честный» User-Agent с контактом, иначе отвечает 429.
-WIKI_UA = {"User-Agent": "WinterJarvis/1.0 (https://github.com/Wateroflord/winter-jarvis; voice assistant)",
-           "Accept-Language": "ru,uk;q=0.9,en;q=0.8"}
+# Настройки (Config) — подставляет Assistant: адрес Ollama и необязательный ключ API ollama.com.
+CFG = None
+
+
+def _cfg(key, default=""):
+    try:
+        return (CFG.get(key) if CFG is not None else None) or default
+    except Exception:  # noqa: BLE001
+        return default
 
 
 def _ua_for(url: str):
-    return WIKI_UA if "wikipedia.org" in url or "wikimedia.org" in url else UA
+    return UA
 
 
 WMO = {
@@ -163,25 +170,6 @@ def parse_mojeek(text: str):
     return out
 
 
-def _clean_x(s: str) -> str:
-    """Текст из RSS/JSON, где HTML бывает экранирован (&lt;b&gt;) или обёрнут в CDATA."""
-    s = re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", s or "", flags=re.S)
-    return _clean(htmllib.unescape(s))
-
-
-def parse_bing_rss(text: str):
-    """Bing с format=rss отдаёт обычный XML без JavaScript — самый устойчивый вариант."""
-    out = []
-    for it in re.findall(r"<item>(.*?)</item>", text, re.S):
-        t = re.search(r"<title>(.*?)</title>", it, re.S)
-        u = re.search(r"<link>(.*?)</link>", it, re.S)
-        d = re.search(r"<description>(.*?)</description>", it, re.S)
-        url = htmllib.unescape(re.sub(r"<!\[CDATA\[|\]\]>", "", u.group(1)).strip()) if u else ""
-        if t and url.startswith("http"):
-            out.append({"title": _clean_x(t.group(1)), "url": url, "snippet": _clean_x(d.group(1)) if d else ""})
-    return out
-
-
 def _yahoo_url(href: str) -> str:
     m = re.search(r"/RU=([^/]+)/R[KS]=", href)
     return urllib.parse.unquote(m.group(1)) if m else href
@@ -208,33 +196,44 @@ def parse_yahoo(text: str):
     return out
 
 
-def parse_ddg_js(text: str):
-    """Ответ links.duckduckgo.com/d.js: JSON-массив внутри DDG.pageLayout.load('d', [...])."""
-    i = text.find("DDG.pageLayout.load('d',")
-    if i < 0:
-        return []
-    try:
-        items, _ = json.JSONDecoder().raw_decode(text[i + len("DDG.pageLayout.load('d',"):].lstrip())
-    except ValueError:
-        return []
+def _ollama_results(data, n):
     out = []
-    for it in items:
-        url = it.get("u") or ""
-        if not url.startswith("http") or "duckduckgo.com" in url:
-            continue
-        out.append({"title": _clean(it.get("t", "")), "url": url, "snippet": _clean(it.get("a", ""))})
+    for it in (data or {}).get("results", [])[:n]:
+        url = it.get("url") or ""
+        if url.startswith("http"):
+            text = re.sub(r"\s+", " ", it.get("content") or "").strip()
+            out.append({"title": _clean(it.get("title", "")) or url, "url": url,
+                        "snippet": text[:700] + ("…" if len(text) > 700 else "")})
     return out
 
 
-def _ddg_api(q: str):
-    s = requests.Session()
-    s.headers.update(UA)
-    r = s.get("https://duckduckgo.com/", params={"q": q, "kl": "ru-ru"}, timeout=6)
-    m = re.search(r"vqd=[\"']?([\d-]+)", r.text)
-    if not m:
-        return r
-    return s.get("https://links.duckduckgo.com/d.js", timeout=6, headers={"Referer": "https://duckduckgo.com/"},
-                 params={"q": q, "vqd": m.group(1), "kl": "ru-ru", "l": "ru-ru", "s": "0", "df": "", "ex": "-1"})
+def ollama_search(query: str, n: int = 5):
+    """Официальный бесплатный веб-поиск Ollama.
+
+    Локальная Ollama после «ollama signin» (бесплатный аккаунт) сама подписывает запрос — ключ не нужен.
+    Если указан ключ API с ollama.com — запасной путь напрямую. Возвращает (результаты, код ответа).
+    """
+    body = {"query": query, "max_results": max(1, min(10, n))}
+    base = str(_cfg("ollama_url", "http://127.0.0.1:11434")).rstrip("/")
+    code = 0
+    for path in ("/api/experimental/web_search", "/api/web_search"):
+        try:
+            r = requests.post(base + path, json=body, timeout=20)
+        except requests.RequestException:
+            break  # Ollama не запущена
+        code = r.status_code
+        if r.ok:
+            return _ollama_results(r.json(), n), code
+        if code in (401, 403):  # не выполнен вход — второй путь не поможет
+            break
+    key = str(_cfg("ollama_api_key", "")).strip()
+    if key:
+        r = requests.post("https://ollama.com/api/web_search", json=body, timeout=20,
+                          headers={"Authorization": f"Bearer {key}"})
+        code = r.status_code
+        if r.ok:
+            return _ollama_results(r.json(), n), code
+    return [], code
 
 
 def _wiki(query: str, lang="ru"):
@@ -249,21 +248,23 @@ def _wiki(query: str, lang="ru"):
 
 
 ENGINES = [
-    ("bing_rss", lambda q: requests.get("https://www.bing.com/search", params={"q": q, "format": "rss", "setlang": "ru"},
-                                        headers=UA, timeout=6), parse_bing_rss),
-    ("ddg", lambda q: requests.post("https://html.duckduckgo.com/html/", data={"q": q, "kl": "ru-ru"},
-                                    headers={**UA, "Referer": "https://html.duckduckgo.com/"}, timeout=6), parse_ddg_html),
-    ("ddg_api", _ddg_api, parse_ddg_js),
+    ("ddg", lambda q: requests.post("https://html.duckduckgo.com/html/", data={"q": q, "kl": "ru-ru"}, headers=UA, timeout=6),
+     parse_ddg_html),
     ("yahoo", lambda q: requests.get("https://search.yahoo.com/search", params={"p": q, "ei": "UTF-8"}, headers=UA, timeout=6),
      parse_yahoo),
-    ("bing", lambda q: requests.get("https://www.bing.com/search", params={"q": q, "setlang": "ru", "form": "QBLH"},
-                                    headers=UA, cookies={"SRCHHPGUSR": "ADLT=OFF", "BCP": "AD=1&AL=1&SM=1"}, timeout=6),
+    ("bing", lambda q: requests.get("https://www.bing.com/search", params={"q": q, "setlang": "ru"}, headers=UA, timeout=6),
      parse_bing),
     ("mojeek", lambda q: requests.get("https://www.mojeek.com/search", params={"q": q}, headers=UA, timeout=6), parse_mojeek),
 ]
 
-# Кто сработал последним — пробуем первым; кто отказал (капча/лимит) — пропускаем 10 минут.
-_state = {"best": None, "cool": {}}
+# Кто сработал последним — пробуем первым; кто отказал — не дёргаем 10 минут (не долбим тех, кто против ботов).
+_state = {"best": None, "cool": {}, "last": ""}
+
+
+def reset():
+    """Снова пробовать все источники (например, после входа в Ollama)."""
+    _state["cool"].clear()
+    _state["best"] = None
 
 
 def _dump(name, text):
@@ -276,8 +277,19 @@ def _dump(name, text):
 
 
 def search(query: str, n: int = 5):
-    """[{title, url, snippet}]: поисковики по очереди (последний удачный — первым), потом Википедия."""
+    """[{title, url, snippet}]: веб-поиск Ollama → обычные поисковики (кто пустит) → Википедия."""
     now = time.time()
+    if _state["cool"].get("ollama", 0) <= now:
+        try:
+            res, code = ollama_search(query, n)
+            log.get().info("поиск ollama: HTTP %s, результатов %d", code, len(res))
+            if res:
+                _state["last"] = "ollama"
+                return res[:n]
+            _state["cool"]["ollama"] = now + (600 if code else 60)
+        except Exception as e:  # noqa: BLE001
+            log.get().info("поиск ollama: %s", e.__class__.__name__)
+            _state["cool"]["ollama"] = now + 120
     order = sorted(ENGINES, key=lambda e: e[0] != _state["best"])
     for name, get, parse in order:
         if _state["cool"].get(name, 0) > now:
@@ -292,16 +304,19 @@ def search(query: str, n: int = 5):
                     _dump(name, r.text)
             log.get().info("поиск %s: HTTP %s, результатов %d (%s)", name, r.status_code, len(res), how)
             if res:
-                _state["best"] = name
+                _state["best"] = _state["last"] = name
                 return res[:n]
             _state["cool"][name] = now + 600
         except Exception as e:  # noqa: BLE001
             log.get().info("поиск %s: %s", name, e.__class__.__name__)
             _state["cool"][name] = now + 120
     try:
-        return _wiki(query)[:n]
+        res = _wiki(query)[:n]
+        _state["last"] = "wikipedia" if res else ""
+        return res
     except Exception as e:  # noqa: BLE001
         log.get().info("wiki: %s", e)
+    _state["last"] = ""
     return []
 
 def search_text(query: str) -> str:
@@ -316,6 +331,9 @@ def search_text(query: str) -> str:
         except Exception:  # noqa: BLE001
             pass
     lines = []
+    if _state["last"] == "wikipedia":
+        lines.append("(Полный веб-поиск сейчас недоступен, нашлось только в Википедии. Чтобы включить его: "
+                     "Настройки Джарвиса → Мозг → «Войти в Ollama» (бесплатный аккаунт).)")
     for i, r in enumerate(res, 1):
         dom = urllib.parse.urlparse(r["url"]).netloc.replace("www.", "")
         lines.append(f"{i}. {r['title']} ({dom}) — {r['snippet']} [{r['url']}]")

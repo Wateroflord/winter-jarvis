@@ -66,17 +66,6 @@ def test_parse_mojeek():
                                       "snippet": "Patch 8 brings photo mode"}]
 
 
-def test_parse_bing_rss():
-    rss = """<?xml version="1.0" encoding="utf-8" ?><rss version="2.0"><channel><title>Bing: bg3</title>
-    <item><title>Patch 8 | Larian Studios</title><link>https://larian.com/news/patch-8</link>
-    <description>Patch 8 brings &lt;b&gt;photo mode&lt;/b&gt; &amp; more</description><pubDate>Mon, 01 Jan 2026</pubDate></item>
-    <item><title><![CDATA[Второй]]></title><link>https://example.com/?a=1&amp;b=2</link><description></description></item>
-    </channel></rss>"""
-    assert web.parse_bing_rss(rss) == [
-        {"title": "Patch 8 | Larian Studios", "url": "https://larian.com/news/patch-8", "snippet": "Patch 8 brings photo mode & more"},
-        {"title": "Второй", "url": "https://example.com/?a=1&b=2", "snippet": ""}]
-
-
 def test_parse_yahoo():
     page = """<div class="dd algo algo-sr relsrch Sr"><div class="compTitle"><h3 class="title tc d-ib w-100p">
     <a class="d-ib fz-20" href="https://r.search.yahoo.com/_ylt=Awr/RV=2/RE=17/RO=10/RU=https%3a%2f%2flarian.com%2fnews%2fpatch-8/RK=2/RS=abc-"
@@ -85,14 +74,6 @@ def test_parse_yahoo():
     <div class="dd algo"><h3><a href="https://r.search.yahoo.com/cbclk/ad">Ad</a></h3></div>"""
     assert web.parse_yahoo(page) == [{"title": "Patch 8 | Larian Studios", "url": "https://larian.com/news/patch-8",
                                      "snippet": "Patch 8 brings photo mode"}]
-
-
-def test_parse_ddg_js():
-    js = ("if (DDG.deep) DDG.deep.setUpstream(\"bingv7aa\");DDG.pageLayout.load('a',[]);"
-          "if (DDG.pageLayout) DDG.pageLayout.load('d',[{\"a\":\"Patch 8 brings <b>photo mode</b>\",\"t\":\"Patch 8\","
-          "\"u\":\"https://larian.com/news/patch-8\"},{\"u\":\"https://duckduckgo.com/y.js?ad\",\"t\":\"ad\"},{\"n\":\"/d.js?q=x&s=10\"}]);"
-          "DDG.duckbar.load('images');")
-    assert web.parse_ddg_js(js) == [{"title": "Patch 8", "url": "https://larian.com/news/patch-8", "snippet": "Patch 8 brings photo mode"}]
 
 
 def test_search_prefers_last_working_engine(monkeypatch):
@@ -107,8 +88,49 @@ def test_search_prefers_last_working_engine(monkeypatch):
 
     good = [{"title": "T", "url": "https://x.com", "snippet": "s"}]
     monkeypatch.setattr(web, "ENGINES", [eng("a", 202, []), eng("b", 200, good), eng("c", 200, good)])
-    monkeypatch.setattr(web, "_state", {"best": None, "cool": {}})
+    monkeypatch.setattr(web, "_state", {"best": None, "cool": {}, "last": ""})
+    monkeypatch.setattr(web, "ollama_search", lambda q, n=5: ([], 401))
     monkeypatch.setattr(web, "_dump", lambda *a: None)
     assert web.search("q") == good and calls == ["a", "b"]
     calls.clear()
     assert web.search("q2") == good and calls == ["b"]  # «a» на паузе, «b» первым
+
+
+def test_ollama_search(monkeypatch):
+    seen = []
+
+    class R:
+        def __init__(self, code, data=None):
+            self.status_code, self.ok, self._d = code, code == 200, data
+
+        def json(self):
+            return self._d
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        seen.append((url, (headers or {}).get("Authorization")))
+        if url.startswith("http://127.0.0.1"):
+            return R(401)
+        return R(200, {"results": [{"title": "Patch 8", "url": "https://larian.com/news/patch-8", "content": "Photo  mode\nand more"},
+                                   {"title": "bad", "url": "", "content": ""}]})
+
+    class Cfg(dict):
+        pass
+
+    monkeypatch.setattr(web.requests, "post", fake_post)
+    monkeypatch.setattr(web, "CFG", Cfg(ollama_url="http://127.0.0.1:11434"))
+    assert web.ollama_search("bg3") == ([], 401)  # без входа и без ключа — пусто
+    assert seen == [("http://127.0.0.1:11434/api/experimental/web_search", None)]
+    seen.clear()
+    monkeypatch.setattr(web, "CFG", Cfg(ollama_url="http://127.0.0.1:11434", ollama_api_key="k1"))
+    res, code = web.ollama_search("bg3")
+    assert code == 200 and res == [{"title": "Patch 8", "url": "https://larian.com/news/patch-8", "snippet": "Photo mode and more"}]
+    assert seen[-1] == ("https://ollama.com/api/web_search", "Bearer k1")
+
+
+def test_search_text_hints_when_only_wikipedia(monkeypatch):
+    monkeypatch.setattr(web, "_state", {"best": None, "cool": {}, "last": ""})
+    monkeypatch.setattr(web, "ollama_search", lambda q, n=5: ([], 401))
+    monkeypatch.setattr(web, "ENGINES", [])
+    monkeypatch.setattr(web, "_wiki", lambda q: [{"title": "Краков", "url": "https://ru.wikipedia.org/wiki/Краков", "snippet": "город"}])
+    t = web.search_text("краков")
+    assert "Войти в Ollama" in t and "Краков (ru.wikipedia.org) — город" in t

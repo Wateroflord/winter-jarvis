@@ -43,6 +43,7 @@ class Assistant(QObject):
         super().__init__()
         self.cfg = cfg
         set_output_config(cfg)
+        web.CFG = cfg
         self.sensors = sensors
         self.media = media
         self.chat = chat

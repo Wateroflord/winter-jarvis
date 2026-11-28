@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -139,6 +140,25 @@ class Ollama:
         la = os.environ.get("LOCALAPPDATA", "")
         return [Path(la) / "Programs" / "Ollama" / "ollama app.exe", Path(la) / "Programs" / "Ollama" / "ollama.exe",
                 Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Ollama" / "ollama app.exe"]
+
+    def cli(self):
+        """ollama.exe (консольная программа) — нужна для входа в аккаунт."""
+        for p in self.exe_candidates():
+            q = p.with_name("ollama.exe")
+            if q.exists():
+                return q
+        w = shutil.which("ollama")
+        return Path(w) if w else None
+
+    def signin(self):
+        """Открывает окно «ollama signin»: там ссылка для входа в бесплатный аккаунт (для веб-поиска)."""
+        exe = self.cli()
+        if not exe:
+            raise FileNotFoundError("Ollama не установлена")
+        if IS_WINDOWS:
+            subprocess.Popen(["cmd", "/k", str(exe), "signin"], creationflags=0x00000010)  # CREATE_NEW_CONSOLE
+        else:
+            subprocess.Popen([str(exe), "signin"])
 
     def installed(self) -> bool:
         return any(p.exists() for p in self.exe_candidates()) or self.running()

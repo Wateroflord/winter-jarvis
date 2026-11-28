@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QGrou
                                QListWidget, QProgressBar, QPushButton, QScrollArea, QSlider, QSpinBox, QTabWidget,
                                QVBoxLayout, QWidget)
 
-from .. import APP_TITLE, VERSION, gpu_pack, log, stt, tts, winapi
+from .. import APP_TITLE, VERSION, gpu_pack, log, stt, tts, web, winapi
 from ..audio import beep, default_name, list_inputs, list_outputs, scan_inputs
 from ..llm import PERSONAS, RECOMMENDED
 from ..paths import data_dir, exe_path
@@ -393,11 +393,32 @@ class SettingsDialog(QDialog):
         city.setPlaceholderText("например: Краков — для «какая погода» без города")
         city.editingFinished.connect(lambda: self.cfg.set("home_city", city.text().strip()))
         pf.addRow("Мой город", city)
-        net = QCheckBox("Интернет: погода, поиск, чтение страниц (бесплатно, без ключей)")
+        net = QCheckBox("Интернет: погода, поиск, чтение страниц")
         net.setChecked(bool(self.cfg.get("llm_internet")))
         net.toggled.connect(lambda on: self.cfg.set("llm_internet", on))
         pf.addRow(net)
         v.addLayout(pf)
+        g = QGroupBox("Поиск в интернете")
+        gv = QVBoxLayout(g)
+        gv.addWidget(_label("Погода работает сразу. Для настоящего поиска (новости, патчи, цены) Джарвис берёт бесплатный "
+                            "веб-поиск Ollama — нужен бесплатный аккаунт на ollama.com. Нажми «Войти в Ollama»: откроется "
+                            "окно со ссылкой — открой её и подтверди вход (один раз). Без входа ищет только в Википедии.",
+                            "muted"))
+        signin = QPushButton("Войти в Ollama")
+        signin.clicked.connect(self._ollama_signin)
+        chk = QPushButton("Проверить поиск")
+        chk.clicked.connect(self._test_search)
+        gv.addLayout(_row(signin, chk, "stretch"))
+        kf = QFormLayout()
+        key = QLineEdit(self.cfg.get("ollama_api_key") or "")
+        key.setEchoMode(QLineEdit.Password)
+        key.setPlaceholderText("необязательно — ключ с ollama.com/settings/keys")
+        key.editingFinished.connect(lambda: (self.cfg.set("ollama_api_key", key.text().strip()), web.reset()))
+        kf.addRow("Ключ API", key)
+        gv.addLayout(kf)
+        self.search_out = _label("", "muted")
+        gv.addWidget(self.search_out)
+        v.addWidget(g)
         self.brain_status = _label("Проверяю…", "muted")
         v.addWidget(self.brain_status)
         v.addWidget(JobRow(self.ctx.job("ollama_install"), "Установить Ollama и модель"))
@@ -470,6 +491,32 @@ class SettingsDialog(QDialog):
             except Exception as e:  # noqa: BLE001
                 ans = f"Ошибка: {e}"
             self.ui_call.emit(lambda: self.test_out.setText(ans))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _ollama_signin(self):
+        try:
+            if not self.a.llm.running():
+                self.a.llm.start()
+            self.a.llm.signin()
+            self.search_out.setText("Открыл окно входа. Перейди по ссылке из него, войди (или создай бесплатный аккаунт) "
+                                    "и нажми «Connect». Потом — «Проверить поиск».")
+        except Exception as e:  # noqa: BLE001
+            self.search_out.setText(f"Не получилось: {e}")
+
+    def _test_search(self):
+        self.search_out.setText("Ищу «Baldur's Gate 3 последний патч»…")
+
+        def work():
+            web.reset()
+            try:
+                res = web.search("Baldur's Gate 3 последний патч")
+                src = {"ollama": "✓ Веб-поиск Ollama работает", "wikipedia": "Нашлось только в Википедии — войди в Ollama",
+                       "": "Ничего не нашлось"}.get(web._state["last"], f"✓ Нашёл через {web._state['last']}")
+                txt = src + (f": {res[0]['title']}" if res else "")
+            except Exception as e:  # noqa: BLE001
+                txt = f"Ошибка: {e}"
+            self.ui_call.emit(lambda: self.search_out.setText(txt))
 
         threading.Thread(target=work, daemon=True).start()
 
