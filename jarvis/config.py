@@ -19,7 +19,7 @@ DEFAULTS = {
     "mic_device": "",                 # пусто — микрофон по умолчанию
     "out_device": "",                 # пусто — наушники/колонки по умолчанию
     "mic_sensitivity": 5,             # 1..10
-    "show_all_heard": True,           # показывать в HUD всё, что услышал (даже без «Джарвис»)
+    "show_all_heard": False,          # показывать в HUD всё, что услышал (даже без «Джарвис») — для проверки
     # Распознавание речи
     "stt_model": "small",             # small / medium / large-v3-turbo
     "stt_device": "auto",             # auto / cpu / cuda

@@ -218,7 +218,7 @@ class Assistant(QObject):
             try:
                 t = time.time()
                 text = self.stt.transcribe(phrase)
-                log.get().info("heard (%.1fs audio, %.2fs): %r", len(phrase) / 16000, time.time() - t, text)
+                took = time.time() - t
             except Exception as e:  # noqa: BLE001
                 log.get().warning("stt: %s", e)
                 text = ""
@@ -232,6 +232,11 @@ class Assistant(QObject):
                 if awaiting:
                     self._idle()
                 continue
+            # В журнал попадают только команды (с «Джарвис» или после горячей клавиши), а не разговоры в комнате.
+            if awaiting or split_wake(text, self.cfg.get("wake_words") or [])[0]:
+                log.get().info("heard (%.1fs audio, %.2fs): %r", len(phrase) / 16000, took, text)
+            else:
+                log.get().info("услышал фразу без «Джарвис» (%.1fs, распознано за %.2fs)", len(phrase) / 16000, took)
             self.last_raw = text
             self.heard_raw.emit(text)
             try:
