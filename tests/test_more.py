@@ -121,3 +121,18 @@ def test_loopback_error_text():
     from jarvis.livetr import loopback_error
     assert "колонки" in loopback_error(RuntimeError("Error 0x80070490"))
     assert "звук ПК" in loopback_error(RuntimeError("boom"))
+
+
+def test_parse_screen_and_changed():
+    import numpy as np
+    from jarvis.livetr import changed, parse_screen
+    assert parse_screen("нет") == ("", "")
+    assert parse_screen("ОРИГИНАЛ: Press any key\nПЕРЕВОД: Нажмите любую клавишу") == ("Press any key", "Нажмите любую клавишу")
+    assert parse_screen("Привет мир") == ("", "Привет мир")
+    assert parse_screen("ОРИГИНАЛ: -\nПЕРЕВОД: нет") == ("", "")
+    a = np.zeros((36, 64), dtype=np.int16)
+    b = a.copy()
+    b[0, :10] = 255  # тикнули часы в углу
+    assert not changed(a, b)
+    assert changed(a, a + 40)
+    assert changed(None, a)

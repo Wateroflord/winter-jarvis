@@ -16,8 +16,52 @@ from .audio import Segmenter, normalize_phrase, resample
 OWN_LANGS = ("ru", "uk")  # свою речь не переводим
 SOURCES = {"mic": "Речь вокруг (микрофон)", "pc": "Звук ПК (видео, игры, Discord)", "screen": "Текст на экране"}
 
-SCREEN_PROMPT = ("Найди на картинке весь текст, который не на русском, и переведи его на русский. Ответь ТОЛЬКО переводом, "
-                 "строками, без пояснений и без исходного текста. Если такого текста нет — ответь одним словом: нет")
+SCREEN_PROMPT = ("Прочитай на картинке весь текст, который НЕ на русском и НЕ на украинском (английский, польский, "
+                 "немецкий, японский и т.д.): субтитры, диалоги, меню, сообщения. Перепиши его и переведи на русский.\n"
+                 "Формат ответа строго такой:\nОРИГИНАЛ: <текст как на экране>\nПЕРЕВОД: <перевод на русский>\n"
+                 "Если такого текста нет — ответь одним словом: нет")
+
+
+def parse_screen(out: str) -> tuple[str, str]:
+    """Ответ зрения → (оригинал, перевод). ("", "") — иностранного текста нет."""
+    t = (out or "").strip()
+    if not t or t.lower().strip(" .!") in ("нет", "no", "none", "ничего не разобрал"):
+        return "", ""
+    low = t.lower()
+    i, j = low.find("оригинал:"), low.find("перевод:")
+    if j >= 0:
+        tr = t[j + len("перевод:"):].strip()
+        orig = t[i + len("оригинал:"):j].strip() if 0 <= i < j else ""
+        if tr.lower().strip(" .!") in ("нет", ""):
+            return "", ""
+        return orig, tr
+    return "", t
+
+
+def thumb(png_b64: str):
+    """Крошечная серая копия снимка (64×36) — чтобы не гонять зрение, если на экране ничего не поменялось."""
+    try:
+        import base64
+
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QImage
+        img = QImage.fromData(base64.b64decode(png_b64))
+        if img.isNull():
+            return None
+        g = img.scaled(64, 36, Qt.AspectRatioMode.IgnoreAspectRatio,
+                       Qt.TransformationMode.SmoothTransformation).convertToFormat(QImage.Format.Format_Grayscale8)
+        bpl = g.bytesPerLine()
+        raw = bytes(g.constBits())[: bpl * 36]
+        return np.frombuffer(raw, dtype=np.uint8).reshape(36, bpl)[:, :64].astype(np.int16)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def changed(prev, cur, thr: float = 2.0) -> bool:
+    """Заметно ли поменялся экран (часы и мелочи не в счёт)."""
+    if prev is None or cur is None or prev.shape != cur.shape:
+        return True
+    return float(np.abs(prev - cur).mean()) >= thr
 
 
 def loopback_error(e) -> str:
@@ -156,19 +200,23 @@ class LiveTranslator:
 
     # --- текст на экране ------------------------------------------------------------------------
     def _run_screen(self):
-        self.on_status("Смотрю на экран…")
+        region = self.cfg.get("live_region") or None
+        self.on_status("Смотрю на экран…" if region else "Смотрю на весь экран… Совет: «Область…» — точнее и быстрее.")
+        prev, last_out = None, ""
         while not self._stop.is_set():
             t0 = time.time()
             try:
                 png = self.a.grab_screen(region=self.cfg.get("live_region") or None, hide_live=True)
+                cur = thumb(png) if png else None
                 h = hashlib.md5(png.encode()).hexdigest() if png else ""
-                if png and h != self._last_img:
-                    self._last_img = h
-                    out = self.a.llm.see(png, SCREEN_PROMPT, max_tokens=500)
-                    if out and out.strip().lower().strip(".") not in ("нет", "no"):
-                        self.on_line("", out.strip())
+                if png and h != self._last_img and changed(prev, cur):
+                    self._last_img, prev = h, cur
+                    orig, tr = parse_screen(self.a.llm.see(png, SCREEN_PROMPT, max_tokens=500))
+                    if tr and tr != last_out:
+                        last_out = tr
+                        self.on_line(orig, tr)
                         if self.cfg.get("live_dub") and self.a.ready_tts:
-                            self.a.dub(out.strip())
+                            self.a.dub(tr)
             except Exception as e:  # noqa: BLE001
                 log.get().info("живой перевод (экран): %s", e)
             wait = max(1.0, float(self.cfg.get("live_interval") or 4)) - (time.time() - t0)
