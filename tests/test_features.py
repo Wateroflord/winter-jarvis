@@ -108,3 +108,13 @@ def test_translate_intents():
         it = router.match(text)
         assert it and (it.name, it.args) == (name, args), text
     assert router.match("как дела").name == "howru"
+
+
+def test_scan_unity_projects(tmp_path):
+    p = tmp_path / "Games" / "FalseMemory"
+    (p / "ProjectSettings").mkdir(parents=True)
+    (p / "Assets").mkdir()
+    (p / "ProjectSettings" / "ProjectVersion.txt").write_text("m_EditorVersion: 6000.0.40f1\n", encoding="utf-8")
+    (tmp_path / "Games" / "NotUnity").mkdir()
+    found = devtools.scan_unity_projects([tmp_path], depth=3)
+    assert [(x["name"], x["version"]) for x in found] == [("FalseMemory", "6000.0.40f1")]

@@ -54,12 +54,65 @@ def parse_hub_projects(data) -> list:
     return out
 
 
+_scan_cache = {"t": 0.0, "items": []}
+
+
+def _scan_roots():
+    home = Path.home()
+    roots = [home / "Documents", home / "Desktop", home / "Downloads", home / "OneDrive" / "Documents",
+             home / "Unity Projects", home / "UnityProjects", home / "Projects"]
+    if IS_WINDOWS:
+        for letter in "CDEFGH":
+            d = Path(f"{letter}:/")
+            if d.exists():
+                roots.append(d)
+    return roots
+
+
+def scan_unity_projects(roots=None, depth: int = 3) -> list:
+    """Проекты Unity на дисках: папки, где есть ProjectSettings/ProjectVersion.txt (если Unity Hub их не помнит)."""
+    skip = {"windows", "program files", "program files (x86)", "programdata", "$recycle.bin", "appdata", "library",
+            "node_modules", ".git", "steamapps", "system volume information", "temp", "packages"}
+    out, seen = [], set()
+
+    def walk(d: Path, left: int):
+        try:
+            if (d / "ProjectSettings" / "ProjectVersion.txt").exists() and (d / "Assets").is_dir():
+                key = os.path.normcase(str(d))
+                if key not in seen:
+                    seen.add(key)
+                    ver = ""
+                    try:
+                        m = re.search(r"m_EditorVersion:\s*(\S+)", (d / "ProjectSettings" / "ProjectVersion.txt").read_text(
+                            encoding="utf-8", errors="replace"))
+                        ver = m.group(1) if m else ""
+                    except OSError:
+                        pass
+                    out.append({"name": d.name, "path": str(d), "version": ver, "ts": d.stat().st_mtime})
+                return
+            if left <= 0:
+                return
+            for c in d.iterdir():
+                if c.is_dir() and c.name.lower() not in skip and not c.name.startswith("."):
+                    walk(c, left - 1)
+        except OSError:
+            return
+
+    for r in roots if roots is not None else _scan_roots():
+        walk(Path(r), depth)
+    return sorted(out, key=lambda x: -x["ts"])
+
+
 def unity_projects() -> list:
     f = _appdata() / "UnityHub" / "projects-v1.json"
     try:
-        return parse_hub_projects(json.loads(f.read_text(encoding="utf-8")))
+        hub = parse_hub_projects(json.loads(f.read_text(encoding="utf-8")))
     except (OSError, ValueError):
-        return []
+        hub = []
+    if time.time() - _scan_cache["t"] > 600:
+        _scan_cache.update(t=time.time(), items=scan_unity_projects())
+    known = {os.path.normcase(p["path"]) for p in hub}
+    return hub + [p for p in _scan_cache["items"] if os.path.normcase(p["path"]) not in known]
 
 
 def unity_editor(version: str):
