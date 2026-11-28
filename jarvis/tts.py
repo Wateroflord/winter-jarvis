@@ -18,6 +18,14 @@ VOICES = {
     "ru_RU-irina-medium": ("ru/ru_RU/irina/medium", "Ирина (женский)"),
 }
 REPO = "rhasspy/piper-voices"
+# Голоса для переводчика: язык → (голос, путь в репозитории). Скачиваются при первом переводе (~60 МБ).
+FOREIGN = {
+    "pl": ("pl_PL-darkman-medium", "pl/pl_PL/darkman/medium"),
+    "en": ("en_GB-alan-medium", "en/en_GB/alan/medium"),
+    "uk": ("uk_UA-ukrainian_tts-medium", "uk/uk_UA/ukrainian_tts/medium"),
+    "de": ("de_DE-thorsten-medium", "de/de_DE/thorsten/medium"),
+}
+_SUBPATH = {**{k: v[0] for k, v in VOICES.items()}, **{v[0]: v[1] for v in FOREIGN.values()}}
 
 
 def voice_path(name: str):
@@ -30,7 +38,7 @@ def is_downloaded(name: str) -> bool:
 
 
 def download_voice(name: str, progress=None, cancel=None):
-    sub = VOICES[name][0]
+    sub = _SUBPATH[name]
     p = voice_path(name)
     download(hf_url(REPO, f"{sub}/{name}.onnx.json"), p.with_suffix(".onnx.json"), None, cancel)
     download(hf_url(REPO, f"{sub}/{name}.onnx"), p, progress, cancel)
@@ -46,6 +54,7 @@ class TTS(threading.Thread):
         self.q: queue.Queue = queue.Queue()
         self.voice = None
         self.voice_name = ""
+        self.foreign = {}  # язык → загруженный голос переводчика
         self.on_start = on_start
         self.on_end = on_end
         self.speaking = False
@@ -66,10 +75,28 @@ class TTS(threading.Thread):
         self.error = ""
         log.get().info("piper voice %s loaded", name)
 
-    def synth(self, text: str):
-        """Текст → (int16 numpy, частота)."""
+    def foreign_voice(self, lang: str):
+        """Голос другого языка (для переводчика): скачать при первом использовании и загрузить."""
+        if lang in self.foreign:
+            return self.foreign[lang]
+        name = FOREIGN[lang][0]
+        if not is_downloaded(name):
+            log.get().info("скачиваю голос %s", name)
+            download_voice(name)
+        from piper import PiperVoice
+        self.foreign[lang] = PiperVoice.load(str(voice_path(name)))
+        log.get().info("piper voice %s loaded", name)
+        return self.foreign[lang]
+
+    def synth(self, text: str, lang: str = ""):
+        """Текст → (int16 numpy, частота). lang — язык переводчика (pl, en, uk, de), иначе русский голос."""
+        if lang and lang in FOREIGN:
+            return self._synth_with(self.foreign_voice(lang), text)
         with self._lock:
             v = self.voice
+        return self._synth_with(v, text)
+
+    def _synth_with(self, v, text):
         if v is None:
             return None, 0
         try:
@@ -84,10 +111,10 @@ class TTS(threading.Thread):
         audio = np.concatenate([c.audio_int16_array for c in chunks])
         return audio, chunks[0].sample_rate
 
-    def say(self, text: str):
+    def say(self, text: str, lang: str = ""):
         t = clean_for_speech(text)
         if t:
-            self.q.put(t)
+            self.q.put((t, lang))
 
     def stop_speaking(self):
         self._stop_now.set()
@@ -105,14 +132,15 @@ class TTS(threading.Thread):
     def run(self):
         import sounddevice as sd
         while True:
-            text = self.q.get()
-            if text is None:
+            item = self.q.get()
+            if item is None:
                 return
+            text, lang = item if isinstance(item, tuple) else (item, "")
             if not self.cfg.get("tts_enabled"):
                 continue
             self._stop_now.clear()
             try:
-                audio, sr = self.synth(text)
+                audio, sr = self.synth(text, lang)
                 if audio is None or self._stop_now.is_set():
                     continue
                 vol = float(self.cfg.get("tts_volume") or 0.9)

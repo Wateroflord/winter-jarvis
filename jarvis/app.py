@@ -6,7 +6,7 @@ import time
 import traceback
 from datetime import datetime
 
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QObject, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
@@ -117,7 +117,8 @@ class App(QObject):
         if self.hotkeys is not None:
             self.hotkeys.register({"listen": self.cfg.get("hotkey_listen"), "hud": self.cfg.get("hotkey_hud"),
                                    "edit": self.cfg.get("hotkey_edit"), "mute": self.cfg.get("hotkey_mute"),
-                                   "chat": self.cfg.get("hotkey_chat"), "ptt": self.cfg.get("hotkey_ptt")})
+                                   "chat": self.cfg.get("hotkey_chat"), "ptt": self.cfg.get("hotkey_ptt"),
+                                   "dictate": self.cfg.get("hotkey_dictate")})
 
     def on_hotkey(self, name):
         if name == "listen":
@@ -133,6 +134,8 @@ class App(QObject):
         elif name == "ptt":
             self.chat_window()  # окно должно существовать, чтобы принять текст
             self.assistant.ptt_start(winapi.parse_hotkey(self.cfg.get("hotkey_ptt"))[1])
+        elif name == "dictate":
+            self.assistant.dictate_start(winapi.parse_hotkey(self.cfg.get("hotkey_dictate"))[1])
 
     # --- окна -----------------------------------------------------------------------------------
     def show_settings(self, tab=None):
@@ -176,6 +179,8 @@ class App(QObject):
         del self.gui_threads[:-5]
         if kind == "screenshot":
             self.screenshot(bool((payload or {}).get("silent")))
+        elif kind == "grab":
+            self.grab_for_vision(payload)
         elif kind == "hud":
             self.hud.handle_command(payload or {})
         elif kind == "settings":
@@ -189,6 +194,36 @@ class App(QObject):
         elif kind == "listening":
             on, delay = payload
             QTimer.singleShot(int(delay * 1000), lambda: self.assistant.set_listening(on, speak=False))
+
+    def grab_for_vision(self, payload):
+        """Снимок экрана для «посмотри на экран»: без HUD и окон Джарвиса, уменьшенный (меньше работы нейросети)."""
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+        from PySide6.QtGui import QCursor
+        hidden = [w for w in (self.settings_dlg, self._chat) if w is not None and w.isVisible()]
+        for w in hidden:
+            w.hide()
+        self.hud.set_hidden_for_screenshot(True)
+
+        def grab():
+            try:
+                screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+                img = screen.grabWindow(0).toImage()
+                if img.width() > 1600:
+                    img = img.scaledToWidth(1600, Qt.TransformationMode.SmoothTransformation)
+                data = QByteArray()
+                buf = QBuffer(data)
+                buf.open(QIODevice.OpenModeFlag.WriteOnly)
+                img.save(buf, "PNG")
+                payload["box"]["png"] = bytes(data.data())
+            except Exception as e:  # noqa: BLE001
+                log.get().warning("grab: %s", e)
+            finally:
+                self.hud.set_hidden_for_screenshot(False)
+                for w in hidden:
+                    w.show()
+                payload["event"].set()
+
+        QTimer.singleShot(200, grab)
 
     def screenshot(self, silent=False):
         self.hud.set_hidden_for_screenshot(True)
@@ -394,6 +429,19 @@ def _smoke_finish(app, out):
             time.sleep(0.03)
         app.settings_dlg.grab().save(os.path.join(out, "settings_memory.png"), "PNG")
         app.settings_dlg.close()
+        # снимок экрана для зрения — из фонового потока, как это делает мозг
+        import threading as _t
+        box = {}
+        th = _t.Thread(target=lambda: box.setdefault("png", app.assistant.grab_screen()), daemon=True)
+        th.start()
+        for _ in range(300):
+            app.qapp.processEvents()
+            if not th.is_alive():
+                break
+            time.sleep(0.03)
+        if len(box.get("png") or "") < 1000:
+            ERRORS.append("снимок экрана для зрения не получился")
+        app.hud._check_game()
         # чат: без Ollama должен честно сказать, что мозг не установлен, и не зависнуть
         chat = app.chat_window()
         chat.open()
@@ -442,6 +490,8 @@ def _smoke_finish(app, out):
            "mic_error": app.assistant.mic.error, "sensors": bool(app.sensors.snapshot),
            "hotkeys_failed": app.hotkeys.failed if app.hotkeys else None, "hotkey_delivered": hotkey_ok, "voice_command": e2e, "gui_thread_ok": gui_thread_ok,
            "chat_reply": (app._chat.msgs[1]["text"] if app._chat and len(app._chat.msgs) > 1 else None),
+           "vision_png_b64": len(box.get("png") or "") if "box" in dir() else None, "game_mode": app.hud.game,
+           "fullscreen_app": list(winapi.fullscreen_app()),
            "media_ok": app.media.ok, "media": app.media.info, "apps": len(app.assistant.apps.index.entries),
            "stt": [app.assistant.stt.loaded_name, app.assistant.stt.device], "tts": app.assistant.tts.voice_name}
     with open(os.path.join(out, "smoke.json"), "w", encoding="utf-8") as f:

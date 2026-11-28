@@ -1,4 +1,5 @@
 """«Мозг» Джарвиса: локальная нейросеть через Ollama (бесплатно, работает на твоей видеокарте)."""
+import itertools
 import json
 import os
 import re
@@ -21,6 +22,8 @@ RECOMMENDED = [
     ("qwen3.5:4b", "Qwen 3.5 4B — легче, быстрее, оставляет память играм (~3.4 ГБ)"),
     ("qwen3.5:27b", "Qwen 3.5 27B — умнее, но не влезет целиком в 16 ГБ (медленно)"),
 ]
+
+_TURNS = itertools.count(1)  # номер реплики пользователя: подтверждение «да» должно прийти в следующей реплике
 
 NUM_CTX = 8192  # одинаковый для голоса и чата: иначе Ollama перезагружает модель при каждом переключении
 
@@ -51,6 +54,9 @@ BASE = """Ты — Джарвис, ИИ-помощник на компьютер
 измениться, — ищи в интернете (internet_search), при необходимости открой найденную страницу (read_webpage) и ответь сам,
 своими словами. Не выдумывай факты: если не нашёл — так и скажи.
 Если пользователь просит запомнить что-то о себе — вызови remember; забыть — forget.
+Брифинг («доброе утро»): вызови morning_briefing и коротко расскажи погоду и 2–3 самые громкие новости по-русски.
+Переводчик: переводи сам; если перевод нужно произнести — вызови say_translation.
+Сообщения в Winter Chat отправляй только когда пользователь явно просит.
 {memory}"""
 
 VOICE_RULES = """Сейчас ты отвечаешь ГОЛОСОМ: 1–3 коротких предложения, без списков, markdown, эмодзи, ссылок и кода.
@@ -96,7 +102,32 @@ TOOLS = [
     _fn("remember", "Запомнить факт о пользователе надолго", {"fact": _S}, ["fact"]),
     _fn("forget", "Забыть факт о пользователе (или «всё»)", {"what": _S}, ["what"]),
     _fn("read_winter_chat", "Прочитать новые сообщения из Winter Chat (мессенджер друзей)"),
+    _fn("send_winter_chat", "Отправить сообщение другу или в группу в Winter Chat от имени пользователя. "
+        "confirmed=true — только после того, как пользователь сказал «да» на твой вопрос «отправить?»",
+        {"to": {"type": "string", "description": "имя друга или название группы"}, "text": _S,
+         "confirmed": {"type": "boolean"}}, ["to", "text"]),
+    _fn("morning_briefing", "Утренний брифинг: погода в городе пользователя и громкие новости за сутки (мир, технологии, "
+        "бизнес, Польша, Украина). Вызывай на «доброе утро» и «что нового в мире»"),
+    _fn("news", "Свежие заголовки новостей по теме", {"topic": {"type": "string", "enum": ["world", "tech", "business",
+                                                                                          "poland", "ukraine"]}}),
+    _fn("look_at_screen", "Посмотреть на экран пользователя (скриншот) и ответить на вопрос о нём: что открыто, "
+        "что за ошибка, что написано", {"question": _S}, ["question"]),
+    _fn("say_translation", "Произнести готовый перевод вслух голосом нужного языка (переводишь ты сам)",
+        {"text": _S, "language": {"type": "string", "enum": ["pl", "en", "uk", "de"]}}, ["text", "language"]),
+    _fn("listen_foreign", "Послушать, что сейчас скажут на другом языке, и перевести на русский "
+        "(например, «переведи, что он скажет по-польски»)",
+        {"language": {"type": "string", "enum": ["pl", "en", "uk", "de", "auto"]}}),
+    _fn("dev_projects", "Список проектов Unity (из Unity Hub) и мест Roblox Studio пользователя"),
+    _fn("open_unity_project", "Открыть проект в Unity по названию", {"name": _S}, ["name"]),
+    _fn("unity_build", "Собрать билд Unity-проекта для Windows (в фоне, редактор должен быть закрыт)",
+        {"name": _S}, ["name"]),
+    _fn("open_roblox_place", "Открыть Roblox Studio с местом (игрой) пользователя по названию; пусто — просто Studio",
+        {"name": _S}),
+    _fn("dev_errors", "Последние ошибки из лога Unity или Roblox Studio, чтобы объяснить их и подсказать исправление",
+        {"engine": {"type": "string", "enum": ["unity", "roblox"]}}, ["engine"]),
 ]
+
+INTERNET_TOOLS = ("internet_search", "read_webpage", "weather", "morning_briefing", "news")
 
 
 def now_text():
@@ -219,6 +250,43 @@ class Ollama:
             pass
 
     # --- разговор ---
+    def capabilities(self, model: str = "") -> list:
+        """Что умеет модель: ["completion", "tools", "vision", ...] (по ответу Ollama /api/show)."""
+        try:
+            r = requests.post(self.url + "/api/show", json={"model": model or self.cfg.get("llm_model")}, timeout=10)
+            return list(r.json().get("capabilities") or []) if r.ok else []
+        except Exception:  # noqa: BLE001
+            return []
+
+    def vision_model(self) -> str:
+        return (self.cfg.get("vision_model") or "").strip() or self.cfg.get("llm_model")
+
+    def see(self, png_b64: str, question: str) -> str:
+        """Ответ модели по скриншоту (картинка уходит только в локальную Ollama)."""
+        model = self.vision_model()
+        if "vision" not in self.capabilities(model):
+            return (f"модель {model} не умеет смотреть на картинки — в настройках («Мозг» → «Зрение») "
+                    "нужна модель с поддержкой изображений")
+        body = {"model": model, "stream": False, "keep_alive": self.cfg.get("llm_keep_alive") or "10m",
+                "options": {"temperature": 0.2, "num_ctx": NUM_CTX, "num_predict": 600},
+                "messages": [{"role": "system", "content": "Ты смотришь на скриншот экрана пользователя. Отвечай по-русски, "
+                              "кратко и по делу. Если на экране ошибка — перепиши её ключевую строку и объясни причину "
+                              "и как исправить."},
+                             {"role": "user", "content": question or "Что на экране?", "images": [png_b64]}]}
+        for think in (False, None):
+            if think is not None:
+                body["think"] = think
+            else:
+                body.pop("think", None)
+            t = time.time()
+            r = requests.post(self.url + "/api/chat", json=body, timeout=(5, 300))
+            if r.status_code == 400 and "think" in r.text and think is not None:
+                continue
+            r.raise_for_status()
+            log.get().info("зрение: %.1f с", time.time() - t)
+            return ((r.json().get("message") or {}).get("content") or "").strip() or "ничего не разобрал"
+        return "не получилось"
+
     def warm_up(self):
         """Заранее загрузить модель в видеопамять, чтобы первый ответ был быстрым."""
         try:
@@ -233,7 +301,7 @@ class Ollama:
 
     def _body(self, msgs, think=True, mode="voice"):
         tools = TOOLS if self.cfg.get("llm_internet", True) else [t for t in TOOLS if t["function"]["name"] not in
-                                                                   ("internet_search", "read_webpage", "weather")]
+                                                                   INTERNET_TOOLS]
         b = {"model": self.cfg.get("llm_model"), "messages": msgs, "tools": tools, "stream": True,
              "keep_alive": self.cfg.get("llm_keep_alive") or "10m",
              "options": {"temperature": 0.7, "num_ctx": NUM_CTX, "num_predict": 1500 if mode == "chat" else 400}}
@@ -302,6 +370,7 @@ class Ollama:
         if mode == "voice" and time.time() - self.last_use > 300:
             self.history = []  # через 5 минут тишины начинаем голосовой разговор заново
         self.last_use = time.time()
+        turn = next(_TURNS)
         sys_msg = {"role": "system", "content": self.system_prompt(gpu_name, mode)}
         self.history.append({"role": "user", "content": text})
         self.history = self.history[-(30 if mode == "chat" else 12):]
@@ -331,7 +400,7 @@ class Ollama:
                 if on_tool:
                     on_tool(name, args)
                 try:
-                    result = run_tool(name, args)
+                    result = run_tool(name, dict(args, _turn=turn))
                 except Exception as e:  # noqa: BLE001
                     result = f"ошибка: {e}"
                 log.get().info("tool %s(%s) -> %s", name, args, result)

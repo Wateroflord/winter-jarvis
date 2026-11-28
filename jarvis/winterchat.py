@@ -2,6 +2,7 @@
 import glob
 import json
 import os
+import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -127,3 +128,107 @@ class WinterChat(threading.Thread):
             parts.append(f"{m['who']}{where} пишет: {m['text']}")
         more = f" И ещё {len(new) - 3}." if len(new) > 3 else ""
         return " ".join(parts) + more
+
+
+# --- отправка ------------------------------------------------------------------------------------
+_NAME_ENDINGS = re.compile(r"(у|ю|е|ой|ей|ом|ем|ам|ям|ах|ях|и|а)$")
+
+
+def _name_keys(s: str) -> list:
+    """«Кириллу» ~ «Кирилл»: убираем падежные окончания для сравнения."""
+    s = (s or "").strip().lower()
+    out = [s]
+    base = _NAME_ENDINGS.sub("", s)
+    if base and base != s and len(base) >= 3:
+        out.append(base)
+    return out
+
+
+def chat_targets(server, token, me) -> list:
+    """[{id, name, group}] — личные чаты (имя друга) и группы (название)."""
+    r = requests.get(f"{server}/api/collections/chats/records", headers={"Authorization": token}, timeout=10,
+                     params={"perPage": "200", "sort": "-last_at", "expand": "members",
+                             "fields": "id,name,is_group,members,expand.members.id,expand.members.name,expand.members.username"})
+    r.raise_for_status()
+    out = []
+    for c in r.json().get("items", []) or []:
+        if c.get("is_group"):
+            if (c.get("name") or "").strip():
+                out.append({"id": c["id"], "name": c["name"].strip(), "group": True, "aliases": []})
+            continue
+        others = [m for m in (c.get("expand") or {}).get("members", []) or [] if m.get("id") != me]
+        if others:
+            m = others[0]
+            out.append({"id": c["id"], "name": (m.get("name") or m.get("username") or "").strip(), "group": False,
+                        "aliases": [m.get("username") or ""]})
+    return out
+
+
+def find_target(targets, who: str):
+    from .apps_index import similarity
+    best, score = None, 0.0
+    for t in targets:
+        for cand in [t["name"]] + t["aliases"]:
+            if not cand:
+                continue
+            for k in _name_keys(who):
+                s = similarity(k, cand)
+                if s > score:
+                    best, score = t, s
+    return best if score >= 0.6 else None
+
+
+def send_message(who: str, text: str):
+    """(успех, описание). Сообщение уходит от имени пользователя — как будто он написал сам в Winter Chat."""
+    login = read_login()
+    if not login:
+        return False, "Winter Chat на этом ПК не найден или не выполнен вход"
+    server, token, me, _ = login
+    targets = chat_targets(server, token, me)
+    t = find_target(targets, who)
+    if not t:
+        names = ", ".join(x["name"] for x in targets[:12])
+        return False, f"не нашёл чат «{who}». Есть: {names}"
+    r = requests.post(f"{server}/api/collections/messages/records", headers={"Authorization": token}, timeout=15,
+                      json={"chat": t["id"], "text": text.strip()})
+    if r.status_code in (401, 403):
+        return False, "Winter Chat не пустил: войди в приложение заново"
+    r.raise_for_status()
+    return True, ("в группу " if t["group"] else "") + t["name"]
+
+
+def resolve_name(who: str) -> str:
+    """Как зовут получателя в Winter Chat (для подтверждения), или исходное имя."""
+    login = read_login()
+    if not login:
+        return who
+    try:
+        t = find_target(chat_targets(*login[:3]), who)
+        return (("группа " if t["group"] else "") + t["name"]) if t else who
+    except Exception:  # noqa: BLE001
+        return who
+
+
+def tool_send(holder, need_confirm: bool, args: dict) -> str:
+    """Инструмент мозга «отправить в Winter Chat». holder.pending_send хранит ждущее подтверждения сообщение.
+
+    С подтверждением: первый вызов только спрашивает; отправка — когда модель вызовет ещё раз с confirmed=true
+    в СЛЕДУЮЩЕЙ реплике пользователя (то есть он реально ответил «да»), а не в той же.
+    """
+    to, text = str(args.get("to") or "").strip(), str(args.get("text") or "").strip()
+    if not to or not text:
+        return "нужно: кому и что отправить"
+    turn = int(args.get("_turn") or 0)
+    if not need_confirm:
+        ok, what = send_message(to, text)
+        return f"отправлено: {what}" if ok else f"не отправилось: {what}"
+    ps = holder.pending_send
+    if (args.get("confirmed") and ps and time.time() < ps["until"] and turn > ps["turn"]
+            and ps["to"].lower() == to.lower()):
+        holder.pending_send = None
+        ok, what = send_message(ps["to"], ps["text"])
+        return f"отправлено: {what}" if ok else f"не отправилось: {what}"
+    name = resolve_name(to)
+    holder.pending_send = {"to": to, "name": name, "text": text, "until": time.time() + 120, "turn": turn}
+    return (f"ещё НЕ отправлено. Спроси пользователя: «Отправить {name}: {text}?» — и отправляй только после его «да» "
+            "(вызови send_winter_chat ещё раз с confirmed=true)")

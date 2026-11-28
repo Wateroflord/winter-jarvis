@@ -1,4 +1,5 @@
 """Джарвис целиком: слушает → понимает → делает → отвечает голосом. Состояния показывает HUD."""
+import base64
 import random
 import re
 import threading
@@ -7,7 +8,7 @@ from datetime import datetime
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from . import log, router, skills, web, winapi
+from . import devtools, log, news, router, skills, web, winapi, winterchat
 from .audio import MicWorker, beep, normalize_phrase, set_output_config
 from .llm import MONTHS, WEEKDAYS, Ollama
 from .memory import Memory
@@ -15,7 +16,7 @@ from .router import yes_no
 from . import stt as stt_mod
 from .stt import STT
 from .text import parse_duration, plural, say_duration, split_wake
-from .tts import TTS
+from .tts import FOREIGN, TTS, is_downloaded
 
 STATE_TEXT = {
     "loading": "Загрузка…",
@@ -56,6 +57,10 @@ class Assistant(QObject):
         self._ptt_timer = None
         self._ptt_vk = 0
         self._ptt_button = False
+        self._ptt_mode = "chat"     # chat — текст в чат Джарвиса; type — напечатать в активное окно
+        self.next_lang = ""         # переводчик: следующую фразу слушаем на этом языке
+        self.foreign_until = 0.0
+        self.pending_send = None    # Winter Chat: {"to", "name", "text", "until", "turn"} — ждём «да»
         self.apps = skills.Apps()
         self.state = "loading"
         self.detail = STATE_TEXT["loading"]
@@ -235,7 +240,11 @@ class Assistant(QObject):
         self._set_state("listening")
 
     # --- «держи и говори» (в чат) ----------------------------------------------------------------
-    def ptt_start(self, vk: int):
+    def dictate_start(self, vk: int):
+        """Горячая клавиша диктовки: держишь — говоришь, отпустил — текст печатается в активное окно."""
+        self.ptt_start(vk, mode="type")
+
+    def ptt_start(self, vk: int, mode: str = "chat"):
         if not self.ready_stt:
             beep("error")
             self.reply(f"Подождите, я ещё не готов: {self.loading_text()}.", followup=False)
@@ -245,7 +254,9 @@ class Assistant(QObject):
         self.tts.stop_speaking()
         self.mic.capture_start()
         beep("start")
-        self._set_state("listening", "Говорите… отпустите клавиши — отправлю в чат")
+        self._ptt_mode = mode
+        self._set_state("listening", "Диктовка… отпустите клавиши — напечатаю" if mode == "type" else
+                        "Говорите… отпустите клавиши — отправлю в чат")
         self._ptt_vk, self._ptt_t0 = vk, time.time()
         self._ptt_button = vk == 0
         if self._ptt_timer is None:
@@ -279,12 +290,19 @@ class Assistant(QObject):
         except Exception as e:  # noqa: BLE001
             log.get().warning("ptt stt: %s", e)
             text = ""
-        found, rest = split_wake(text, self.cfg.get("wake_words") or [])
-        if found and rest:
-            text = rest
-        log.get().info("ptt: %.1fs → %d симв.", len(audio) / 16000, len(text))
+        mode = self._ptt_mode
+        if mode != "type":
+            found, rest = split_wake(text, self.cfg.get("wake_words") or [])
+            if found and rest:
+                text = rest
+        log.get().info("%s: %.1fs → %d симв.", "диктовка" if mode == "type" else "ptt", len(audio) / 16000, len(text))
         self._idle()
-        if text:
+        if not text:
+            return
+        if mode == "type":
+            winapi.wait_modifiers_released()
+            winapi.type_text(text + " ")
+        else:
             self.ptt_text.emit(text)
 
     def set_listening(self, on: bool, speak=True):
@@ -309,12 +327,13 @@ class Assistant(QObject):
             phrase = self.mic.phrases.get()
             if not self.ready_stt:
                 continue
-            awaiting = time.time() < self.await_until
+            foreign = self.next_lang if self.next_lang and time.time() < self.foreign_until else ""
+            awaiting = time.time() < self.await_until or bool(foreign)
             if awaiting:
                 self._set_state("thinking", "Распознаю…")
             try:
                 t = time.time()
-                text = self.stt.transcribe(normalize_phrase(phrase))
+                text = self.stt.transcribe(normalize_phrase(phrase), language=foreign)
                 took = time.time() - t
             except Exception as e:  # noqa: BLE001
                 log.get().warning("stt: %s", e)
@@ -336,6 +355,11 @@ class Assistant(QObject):
                 log.get().info("услышал фразу без «Джарвис» (%.1fs, распознано за %.2fs)", len(phrase) / 16000, took)
             self.last_raw = text
             self.heard_raw.emit(text)
+            if foreign:
+                self.next_lang = ""
+                self.heard.emit(text)
+                self.ask_llm(f"Собеседник сказал на другом языке: «{text}». Переведи на русский и скажи только перевод.")
+                continue
             try:
                 self._on_text(text, awaiting)
             except Exception as e:  # noqa: BLE001
@@ -379,6 +403,21 @@ class Assistant(QObject):
                     return
                 if yn is False:
                     self.reply("Отменено.", followup=False)
+                    return
+        if self.pending_send:
+            ps = self.pending_send
+            self.pending_send = None
+            if now < ps["until"]:
+                yn = yes_no(cmd)
+                if yn is True:
+                    try:
+                        ok, what = winterchat.send_message(ps["to"], ps["text"])
+                    except Exception as e:  # noqa: BLE001
+                        ok, what = False, f"ошибка: {e}"
+                    self.reply(f"Отправил: {what}." if ok else f"Не отправилось: {what}.", followup=False)
+                    return
+                if yn is False:
+                    self.reply("Не отправляю.", followup=False)
                     return
         if self.pending_timer and now < self.pending_timer:
             self.pending_timer = 0.0
@@ -456,6 +495,39 @@ class Assistant(QObject):
             answer = "Подтвердите, пожалуйста: да или нет?"
         self.reply(answer or "Готово.")
 
+    def _build_done(self, ok, text, folder):
+        self.reply(text, followup=False)
+        self.gui_action.emit("notify", text)
+        if ok and folder:
+            winapi.open_target(folder)
+
+    def _tool_send(self, args):
+        return winterchat.tool_send(self, bool(self.cfg.get("winterchat_confirm", True)), args)
+
+    def briefing_data(self) -> str:
+        """Погода в городе пользователя + громкие новости — сырьё для брифинга."""
+        city = (self.cfg.get("home_city") or "").strip()
+        parts = []
+        if city:
+            try:
+                parts.append("Погода: " + web.weather(city, 1))
+            except Exception as e:  # noqa: BLE001
+                parts.append(f"Погода недоступна ({e.__class__.__name__})")
+        else:
+            parts.append("Город не указан в настройках — погоду не знаю")
+        nd = news.digest()
+        parts.append("Новости за сутки (заголовки, выбери 2–3 самых громких и перескажи по-русски):\n" + nd if nd
+                     else "Новости сейчас недоступны")
+        return "\n".join(parts)
+
+    def grab_screen(self) -> str:
+        """Снимок экрана для зрения (PNG в base64). Снимает главный поток — ждём его тут."""
+        done, box = threading.Event(), {}
+        self.gui_action.emit("grab", {"event": done, "box": box})
+        done.wait(6)
+        png = box.get("png")
+        return base64.b64encode(png).decode() if png else ""
+
     def run_tool(self, name, args):
         """Инструменты для нейросети — те же действия, что у быстрых команд."""
         if name == "open_app":
@@ -527,6 +599,45 @@ class Assistant(QObject):
             return self.memory.forget(str(args.get("what", "")))
         if name == "read_winter_chat":
             return self.chat.read_aloud() if self.chat else "Winter Chat недоступен"
+        if name == "send_winter_chat":
+            return self._tool_send(args)
+        if name == "morning_briefing":
+            return self.briefing_data()
+        if name == "news":
+            tp = str(args.get("topic") or "world")
+            return news.digest((tp,), 8) or "новости сейчас недоступны"
+        if name == "look_at_screen":
+            png = self.grab_screen()
+            if not png:
+                return "не получилось сделать снимок экрана"
+            return self.llm.see(png, str(args.get("question") or "Что на экране?"))
+        if name == "say_translation":
+            lang = str(args.get("language") or "")
+            text = str(args.get("text") or "").strip()
+            if lang not in FOREIGN or not text:
+                return "не знаю такого языка"
+            first = not is_downloaded(FOREIGN[lang][0])
+            self.replied.emit(text)
+            if self.cfg.get("tts_enabled") and self.ready_tts:
+                self.tts.say(text, lang)
+            return ("перевод произносится" + (" (голос этого языка скачивается первый раз — это займёт минуту)" if first else "")
+                    + ". Не повторяй перевод вслух — ответь пользователю очень коротко")
+        if name == "listen_foreign":
+            self.next_lang = str(args.get("language") or "auto")
+            self.foreign_until = time.time() + 40
+            return "слушаю собеседника: скажи пользователю одно слово — «Слушаю»"
+        if name == "dev_projects":
+            places = [p["name"] for p in devtools.parse_places(self.cfg.get("roblox_places") or "")]
+            places += [re.sub(r"\.rbxlx?$", "", p.replace("\\", "/").rsplit("/", 1)[-1]) for p in devtools.local_places()[:8]]
+            return f"Unity: {devtools.unity_list_text()}. Roblox: {', '.join(places) or 'мест не найдено'}"
+        if name == "open_unity_project":
+            return devtools.open_unity_project(str(args.get("name", "")))
+        if name == "unity_build":
+            return devtools.UnityBuild.start(str(args.get("name", "")), self._build_done)
+        if name == "open_roblox_place":
+            return devtools.open_roblox_place(str(args.get("name") or ""), self.cfg.get("roblox_places") or "")
+        if name == "dev_errors":
+            return devtools.roblox_errors() if args.get("engine") == "roblox" else devtools.unity_errors()
         if name == "power":
             a = str(args.get("action", ""))
             if a == "lock":
@@ -550,11 +661,28 @@ class Assistant(QObject):
             h = datetime.now().hour
             g = "Доброе утро" if 5 <= h < 12 else "Добрый день" if 12 <= h < 18 else "Добрый вечер" if 18 <= h < 23 else "Доброй ночи"
             self.reply(f"{g}, {a}. Чем могу помочь?")
+        elif n == "briefing":
+            self._set_state("thinking", "Собираю брифинг…")
+            if self.cfg.get("llm_enabled") and self.cfg.get("llm_internet", True):
+                data = self.briefing_data()
+                self.ask_llm("Пользователь сказал «доброе утро». Сделай короткий утренний брифинг голосом: поздоровайся, "
+                             "погода на сегодня одной фразой, потом 2–3 самые громкие новости своими словами по-русски. "
+                             "Без источников и ссылок. Данные:\n" + data)
+            else:
+                city = (self.cfg.get("home_city") or "").strip()
+                w = ""
+                if city:
+                    try:
+                        w = " " + web.weather(city, 1)
+                    except Exception:  # noqa: BLE001
+                        w = ""
+                self.reply(f"Доброе утро, {a}.{w} Новости расскажу, когда включите мне мозг и интернет в настройках.")
         elif n == "howru":
             self.reply(f"Все системы в норме, {a}. Спасибо, что спросили.")
         elif n == "who":
             self.reply("Я Джарвис, ваш помощник. Открываю программы, игры и сайты, управляю громкостью и музыкой, "
-                       "ставлю таймеры, делаю скриншоты, ищу в интернете, слежу за системой и читаю Winter Chat. "
+                       "ставлю таймеры, делаю скриншоты, ищу в интернете, слежу за системой, читаю и пишу в Winter Chat, "
+                       "перевожу, смотрю на экран, помогаю с Unity и Roblox и рассказываю новости по утрам. "
                        "А с мозгом могу просто поговорить.")
         elif n == "time":
             d = datetime.now()

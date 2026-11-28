@@ -5,9 +5,9 @@ import threading
 
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-                               QListWidget, QProgressBar, QPushButton, QScrollArea, QSlider, QSpinBox, QTabWidget,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+                               QLineEdit, QListWidget, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSlider,
+                               QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
 from .. import APP_TITLE, VERSION, gpu_pack, log, stt, tts, web, winapi
 from ..audio import beep, default_name, list_inputs, list_outputs, scan_inputs
@@ -32,6 +32,12 @@ COMMANDS = """<b>Скажи «Джарвис» и команду</b> (или н�
 • Джарвис, <i>сверни все окна</i> · <i>сверни окно</i> · <i>закрой окно</i> · <i>открой папку загрузки</i><br>
 • Джарвис, <i>выключи компьютер через 30 минут</i> · <i>отмени выключение</i> · <i>напечатай привет</i><br>
 • Джарвис, <i>открой чат</i> — текстовый чат; <b>держи Ctrl+Alt+V</b> и говори — текст уйдёт в чат<br>
+• <b>Держи Ctrl+Alt+D</b> и говори — текст напечатается в любое окно (Discord, браузер, Unity)<br>
+• Джарвис, <i>доброе утро</i> — погода и громкие новости · <i>какие новости</i><br>
+• Джарвис, <i>как по-польски «где касса»</i> · <i>переведи, что он скажет по-польски</i><br>
+• Джарвис, <i>что у меня на экране</i> · <i>что за ошибка на экране</i><br>
+• Джарвис, <i>открой проект FalseMemory</i> · <i>собери билд</i> · <i>что за ошибка в Unity / в Роблоксе</i> · <i>открой мою игру в Роблоксе</i><br>
+• Джарвис, <i>напиши Кириллу, что буду через час</i> (Winter Chat, переспросит перед отправкой)<br>
 • Любой вопрос — ответит «мозг», при необходимости поищет в интернете: <i>Джарвис, когда выходит GTA 6?</i><br>
 • <i>Стоп</i> — замолчать. Можно говорить по-русски, по-украински и на суржике."""
 
@@ -197,6 +203,7 @@ class SettingsDialog(QDialog):
         f.addRow(_label("<b>Горячие клавиши</b> (работают и в играх в оконном режиме без рамки):", "h2"))
         for key, title in (("hotkey_listen", "Сказать команду (без «Джарвис»)"), ("hotkey_mute", "Не слушать / слушать"),
                            ("hotkey_chat", "Чат с Джарвисом"), ("hotkey_ptt", "Держать — говорить в чат"),
+                           ("hotkey_dictate", "Держать — диктовка в любое окно"),
                            ("hotkey_hud", "Показать / скрыть HUD"), ("hotkey_edit", "Настроить HUD")):
             e = QLineEdit(self.cfg.get(key))
             e.setPlaceholderText("например Ctrl+Alt+J")
@@ -434,6 +441,27 @@ class SettingsDialog(QDialog):
         self.search_out.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         gv.addWidget(self.search_out)
         v.addWidget(g)
+        g2 = QGroupBox("Зрение, Winter Chat, Unity и Roblox")
+        f2 = QFormLayout(g2)
+        self.vision_lbl = _label("Зрение («что на экране?»): проверяю…", "muted")
+        f2.addRow(self.vision_lbl)
+        vm = QLineEdit(self.cfg.get("vision_model") or "")
+        vm.setPlaceholderText(f"пусто — та же модель ({self.cfg.get('llm_model')})")
+        vm.editingFinished.connect(lambda: (self.cfg.set("vision_model", vm.text().strip()), self._check_vision()))
+        f2.addRow("Модель для зрения", vm)
+        wc = QCheckBox("Переспрашивать перед отправкой сообщения в Winter Chat")
+        wc.setChecked(bool(self.cfg.get("winterchat_confirm", True)))
+        wc.toggled.connect(lambda on: self.cfg.set("winterchat_confirm", on))
+        f2.addRow(wc)
+        rp = QPlainTextEdit(self.cfg.get("roblox_places") or "")
+        rp.setPlaceholderText("Моя игра = https://www.roblox.com/games/1234567890/...\n(файлы .rbxl из Документов находятся сами)")
+        rp.setFixedHeight(70)
+        rp.textChanged.connect(lambda: self.cfg.set("roblox_places", rp.toPlainText()))
+        f2.addRow("Места Roblox", rp)
+        f2.addRow(_label("Проекты Unity берутся из Unity Hub. Скажи: «открой проект …», «собери билд …», "
+                         "«что за ошибка в Unity?», «открой мою игру в Роблоксе».", "muted"))
+        v.addWidget(g2)
+        QTimer.singleShot(500, self._check_vision)
         self.brain_status = _label("Проверяю…", "muted")
         v.addWidget(self.brain_status)
         v.addWidget(JobRow(self.ctx.job("ollama_install"), "Установить Ollama и модель"))
@@ -507,6 +535,19 @@ class SettingsDialog(QDialog):
                 ans = f"Ошибка: {e}"
             self.ui_call.emit(lambda: self.test_out.setText(ans))
 
+        threading.Thread(target=work, daemon=True).start()
+
+    def _check_vision(self):
+        def work():
+            caps = self.a.llm.capabilities(self.a.llm.vision_model())
+            model = self.a.llm.vision_model()
+            if not caps:
+                txt = f"Зрение: не могу спросить Ollama про модель {model} (мозг не запущен или модель не скачана)"
+            elif "vision" in caps:
+                txt = f"✓ Зрение работает: {model} понимает картинки — спроси «что у меня на экране?»"
+            else:
+                txt = f"Модель {model} не понимает картинки — впиши ниже модель с поддержкой изображений и скачай её"
+            self.ui_call.emit(lambda: self.vision_lbl.setText(txt))
         threading.Thread(target=work, daemon=True).start()
 
     def _test_search(self):
@@ -626,6 +667,30 @@ class SettingsDialog(QDialog):
         scr.setCurrentIndex(max(0, scr.findData(int(self.cfg.get("hud_screen") or 0))))
         scr.currentIndexChanged.connect(lambda _i: (self.cfg.set("hud_screen", scr.currentData()), hud.place_all()))
         f.addRow("Монитор", scr)
+        gm = QCheckBox("Игровой режим: когда игра или видео на весь экран — оставлять только выбранные виджеты")
+        gm.setChecked(bool(self.cfg.get("game_mode", True)))
+        gm.toggled.connect(lambda on: self.cfg.set("game_mode", on))
+        f.addRow(gm)
+        names = {"dialog": "Субтитры", "clock": "Часы", "cpu": "Процессор", "gpu": "Видеокарта", "ram": "Память",
+                 "net": "Сеть", "music": "Музыка", "timers": "Таймеры", "core": "Ядро", "chat": "Winter Chat", "disk": "Диск"}
+        keep = set(self.cfg.get("game_widgets") or [])
+        gw = QWidget()
+        grid = QGridLayout(gw)
+        grid.setContentsMargins(0, 0, 0, 0)
+        for i, (wid, title) in enumerate(names.items()):
+            cb = QCheckBox(title)
+            cb.setChecked(wid in keep)
+
+            def flip(on, wid=wid):
+                cur = [x for x in (self.cfg.get("game_widgets") or []) if x != wid] + ([wid] if on else [])
+                self.cfg.set("game_widgets", cur)
+                if hud.game:
+                    hud.show_all()
+            cb.toggled.connect(flip)
+            grid.addWidget(cb, i // 4, i % 4)
+        f.addRow("В игре оставить", gw)
+        f.addRow(_label("FPS в HUD пока не показываю: Windows отдаёт его только программам с правами администратора "
+                        "(или через RivaTuner). Видна загрузка и температура видеокарты.", "muted"))
         f.addRow(_label("HUD виден поверх игр в режиме «Оконный без рамки» (Borderless). В полноэкранном режиме "
                         "Windows не даёт рисовать поверх игры.<br><br>Температура процессора: Windows не отдаёт её "
                         "без прав администратора. Запусти бесплатный <a href='https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases'>"

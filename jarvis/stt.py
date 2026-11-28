@@ -79,17 +79,18 @@ class STT:
         self.error = f"Не удалось загрузить распознавание речи: {last}"
         raise RuntimeError(self.error)
 
-    def transcribe(self, audio: np.ndarray, prompt_extra: str = "") -> str:
+    def transcribe(self, audio: np.ndarray, prompt_extra: str = "", language: str = "") -> str:
+        """language — разово другой язык (переводчик: «pl», «en» или «auto»), иначе из настроек."""
         with self.lock:
             m = self.model
         if m is None:
             return ""
-        lang = self.cfg.get("stt_language")
+        lang = language or self.cfg.get("stt_language")
         lang = None if lang == "auto" else lang
         beam = 3 if self.device == "cuda" else 2
         segs, info = m.transcribe(
             audio, language=lang, beam_size=beam, temperature=0.0, condition_on_previous_text=False,
-            initial_prompt=(PROMPT + " " + prompt_extra).strip(), vad_filter=True,
+            initial_prompt=None if language else (PROMPT + " " + prompt_extra).strip(), vad_filter=True,
             vad_parameters={"min_silence_duration_ms": 400}, no_speech_threshold=0.6, without_timestamps=True,
         )
         parts = []
@@ -101,6 +102,6 @@ class STT:
         if is_hallucination(text):
             return ""
         # Whisper иногда «дописывает» нашу подсказку — такие куски выкидываем.
-        if text and text in PROMPT:
+        if text and not language and text in PROMPT:
             return ""
         return text

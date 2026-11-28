@@ -49,7 +49,7 @@ def test_stream_tool_call(monkeypatch):
     monkeypatch.setattr(llm.requests, "post", lambda *a, **k: FakeResp(calls.pop(0)))
     o = llm.Ollama(Cfg(llm_model="x"))
     ran = []
-    ans = o.chat("открой стим", lambda n, a: ran.append((n, a)) or "ok")
+    ans = o.chat("открой стим", lambda n, a: ran.append((n, {k: v for k, v in a.items() if k != "_turn"})) or "ok")
     assert ran == [("open_app", {"name": "Steam"})]
     assert ans == "Открыл Steam."
 
@@ -67,3 +67,18 @@ def test_system_prompt_persona_memory():
     assert "британской иронией" in o2.system_prompt()
     names = [t["function"]["name"] for t in o2._body([], mode="voice")["tools"]]
     assert "weather" in names and "remember" in names and "type_text" in names
+
+
+def test_tools_unique_and_turns_grow(monkeypatch):
+    names = [t["function"]["name"] for t in llm.TOOLS]
+    assert len(names) == len(set(names))
+    for n in ("send_winter_chat", "morning_briefing", "look_at_screen", "say_translation", "listen_foreign",
+              "open_unity_project", "unity_build", "open_roblox_place", "dev_errors"):
+        assert n in names
+    turns = []
+    for _ in range(2):
+        calls = [[{"message": {"content": "", "tool_calls": [{"function": {"name": "news", "arguments": {}}}]}},
+                  {"done": True}], [{"message": {"content": "ок"}}, {"done": True}]]
+        monkeypatch.setattr(llm.requests, "post", lambda *a, **k: FakeResp(calls.pop(0)))
+        llm.Ollama(Cfg(llm_model="x")).chat("новости", lambda n, a: turns.append(a["_turn"]) or "ok")
+    assert turns[1] > turns[0]

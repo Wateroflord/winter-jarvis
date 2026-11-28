@@ -114,6 +114,7 @@ class HudManager(QObject):
         self.store = JsonStore("hud.json")
         self.layout = self.store.load()
         self.edit = False
+        self.game = False  # игровой режим: игра/видео на весь экран — остаются только выбранные виджеты
         self.visible = bool(cfg.get("hud_enabled"))
         self.t0 = time.time()
         # то, что показывают виджеты (обновляется сигналами ассистента)
@@ -139,6 +140,9 @@ class HudManager(QObject):
         self._top = QTimer(self)
         self._top.timeout.connect(self._keep_on_top)
         self._top.start(2500)
+        self._game_timer = QTimer(self)
+        self._game_timer.timeout.connect(self._check_game)
+        self._game_timer.start(2000)
         QGuiApplication.instance().screenAdded.connect(lambda _s: self.place_all())
         QGuiApplication.instance().screenRemoved.connect(lambda _s: self.place_all())
         self.place_all()
@@ -218,6 +222,32 @@ class HudManager(QObject):
         cls = self.widgets[wid].__class__
         return bool(conf.get("on", cls.default_on))
 
+    def shown(self, wid):
+        """Показывать ли виджет сейчас (с учётом игрового режима)."""
+        if not self.widget_on(wid):
+            return False
+        if self.game and not self.edit:
+            return wid in (self.cfg.get("game_widgets") or [])
+        return True
+
+    def _check_game(self):
+        if not self.cfg.get("game_mode", True) or self.edit:
+            self.set_game(False)
+            return
+        try:
+            full, exe = winapi.fullscreen_app()
+        except Exception:  # noqa: BLE001
+            return
+        self.set_game(winapi.is_game_window(full, exe))
+
+    def set_game(self, on: bool):
+        on = bool(on)
+        if on == self.game:
+            return
+        self.game = on
+        if self.visible and not self.edit:
+            self.show_all()
+
     def place_all(self):
         g = self.screen_geo()
         for wid, w in self.widgets.items():
@@ -250,7 +280,7 @@ class HudManager(QObject):
     def show_all(self):
         self.visible = True
         for wid, w in self.widgets.items():
-            if self.widget_on(wid):
+            if self.shown(wid):
                 w.show()
             else:
                 w.hide()
@@ -278,7 +308,7 @@ class HudManager(QObject):
         self.save_layout()
         w = self.widgets.get(wid)
         if w is not None:
-            if on and (self.visible or self.edit):
+            if on and (self.edit or (self.visible and self.shown(wid))):
                 w.show()
             else:
                 w.hide()
@@ -329,5 +359,5 @@ class HudManager(QObject):
         for wid, w in self.widgets.items():
             if hidden:
                 w.setVisible(False)
-            elif self.visible and self.widget_on(wid):
+            elif self.visible and self.shown(wid):
                 w.setVisible(True)

@@ -240,3 +240,64 @@ def shutdown_in(seconds: int):
 def cancel_shutdown():
     if IS_WINDOWS:
         subprocess.Popen(["shutdown", "/a"], creationflags=0x08000000)
+
+
+def wait_modifiers_released(timeout: float = 3.0):
+    """Ждём, пока отпустят Ctrl/Alt/Shift/Win — иначе печать превратится в сочетания клавиш."""
+    import time
+    end = time.time() + timeout
+    while time.time() < end and any(key_down(vk) for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C)):
+        time.sleep(0.03)
+
+
+_SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
+
+
+def fullscreen_app():
+    """(активное окно занимает весь монитор, путь к exe процесса) — для игрового режима."""
+    if not IS_WINDOWS:
+        return False, ""
+    from ctypes import wintypes as wt
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wt.DWORD), ("rcMonitor", wt.RECT), ("rcWork", wt.RECT), ("dwFlags", wt.DWORD)]
+
+    user32.GetClassNameW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+    user32.GetWindowRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
+    user32.MonitorFromWindow.argtypes = [wt.HWND, wt.DWORD]
+    user32.MonitorFromWindow.restype = wt.HANDLE
+    user32.GetMonitorInfoW.argtypes = [wt.HANDLE, ctypes.POINTER(MONITORINFO)]
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return False, ""
+    cls = ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(hwnd, cls, 64)
+    if cls.value in _SHELL_CLASSES:
+        return False, ""
+    r = wt.RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(r)):
+        return False, ""
+    mon = user32.MonitorFromWindow(hwnd, 2)
+    mi = MONITORINFO()
+    mi.cbSize = ctypes.sizeof(MONITORINFO)
+    if not user32.GetMonitorInfoW(mon, ctypes.byref(mi)):
+        return False, ""
+    m = mi.rcMonitor
+    full = r.left <= m.left and r.top <= m.top and r.right >= m.right and r.bottom >= m.bottom
+    exe = ""
+    try:
+        import psutil
+        exe = psutil.Process(foreground_pid()).exe()
+    except Exception:  # noqa: BLE001
+        pass
+    return full, exe
+
+
+def is_game_window(full: bool, exe: str, own_pid: int = 0) -> bool:
+    """Игра или видео на весь экран, либо любая игра из Steam (даже в окне)."""
+    low = (exe or "").lower().replace("/", "\\")
+    name = low.rsplit("\\", 1)[-1]
+    if name in ("explorer.exe", "jarvis.exe", "python.exe", "pythonw.exe", "winter_hub.exe", "searchhost.exe",
+                "shellexperiencehost.exe", "startmenuexperiencehost.exe", "lockapp.exe"):
+        return False
+    return full or "\\steamapps\\common\\" in low

@@ -53,6 +53,12 @@ DEFAULTS = {
     "hotkey_mute": "Ctrl+Alt+M",
     "hotkey_chat": "Ctrl+Alt+C",      # открыть/закрыть чат
     "hotkey_ptt": "Ctrl+Alt+V",       # держать — говорить в чат
+    "hotkey_dictate": "Ctrl+Alt+D",   # держать — диктовка в любое окно
+    "game_mode": True,                # игра/видео на весь экран — HUD сворачивается
+    "game_widgets": ["dialog", "cpu", "gpu"],
+    "winterchat_confirm": True,       # переспрашивать перед отправкой сообщения в Winter Chat
+    "vision_model": "",               # модель для «посмотри на экран» (пусто — та же, что у мозга)
+    "roblox_places": "",              # «Название = ссылка или ID места», по одному в строке
 }
 
 

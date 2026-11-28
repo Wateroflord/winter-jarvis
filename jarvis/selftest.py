@@ -92,6 +92,27 @@ def run(argv):
             return web.read_page("https://ru.wikipedia.org/wiki/Краков")[:200]
         check("internet: read page", page, soft=True)
 
+        def headlines():
+            from jarvis import news
+            d = news.digest(n=3)
+            if not d:
+                raise AssertionError("пусто")
+            return d[:600]
+        check("internet: news", headlines, soft=True)
+
+        def foreign_voices():
+            import requests
+            from jarvis.downloads import hf_url
+            from jarvis.tts import FOREIGN, REPO
+            res = {}
+            for lang, (name, subp) in FOREIGN.items():
+                r = requests.head(hf_url(REPO, f"{subp}/{name}.onnx.json"), allow_redirects=True, timeout=15)
+                res[lang] = r.status_code
+            if any(c != 200 for c in res.values()):
+                raise AssertionError(res)
+            return res
+        check("tts: foreign voices", foreign_voices)
+
     def audio_devices():
         from jarvis.audio import devices
         return {"in": [d["name"] for d in devices("in")], "out": [d["name"] for d in devices("out")]}
