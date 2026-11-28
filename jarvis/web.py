@@ -332,8 +332,8 @@ def search_text(query: str) -> str:
             pass
     lines = []
     if _state["last"] == "wikipedia":
-        lines.append("(Полный веб-поиск сейчас недоступен, нашлось только в Википедии. Чтобы включить его: "
-                     "Настройки Джарвиса → Мозг → «Войти в Ollama» (бесплатный аккаунт).)")
+        lines.append("(ВАЖНО — обязательно скажи это пользователю: полный веб-поиск не включён, поэтому искал только в "
+                     "Википедии. Чтобы включить: Настройки Джарвиса → Мозг → «Войти в Ollama», один раз, бесплатно.)")
     for i, r in enumerate(res, 1):
         dom = urllib.parse.urlparse(r["url"]).netloc.replace("www.", "")
         lines.append(f"{i}. {r['title']} ({dom}) — {r['snippet']} [{r['url']}]")
