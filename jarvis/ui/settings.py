@@ -149,8 +149,13 @@ class SettingsDialog(QDialog):
 
     @staticmethod
     def _scroll(w):
+        # длинные пункты списков не должны растягивать вкладку шире окна (иначе текст обрезается справа)
+        for cb in w.findChildren(QComboBox):
+            cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            cb.setMinimumContentsLength(16)
         s = QScrollArea()
         s.setWidgetResizable(True)
+        s.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         s.setWidget(w)
         return s
 
