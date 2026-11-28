@@ -526,7 +526,7 @@ class SettingsDialog(QDialog):
             QDesktopServices.openUrl(QUrl(url))
             self.search_out.setText(
                 "Открыл страницу входа в браузере: войди (можно через Google) и нажми «Connect», потом — «Проверить поиск»."
-                f'<br>Ссылку можно открыть и на телефоне: <a href="{url}">{url}</a>')
+                f'<br><a href="{url}">Ссылка для входа этого ПК</a> (можно открыть и на телефоне)')
             return
         try:
             self.a.llm.signin()
@@ -549,7 +549,7 @@ class SettingsDialog(QDialog):
                 txt = src + (f": {res[0]['title']}" if res else "")
                 link = web._state.get("signin_url")
                 if web._state["last"] != "ollama" and link:
-                    txt += f'<br>Ссылка для входа этого ПК: <a href="{link}">{link}</a>'
+                    txt += f'<br><a href="{link}">Ссылка для входа этого ПК</a> — войди и нажми «Connect»'
             except Exception as e:  # noqa: BLE001
                 txt = f"Ошибка: {e}"
             self.ui_call.emit(lambda: self.search_out.setText(txt))
