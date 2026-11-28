@@ -207,6 +207,28 @@ def _ollama_results(data, n):
     return out
 
 
+def _signin_from(r) -> str:
+    try:
+        url = (r.json() or {}).get("signin_url") or ""
+    except ValueError:
+        return ""
+    return url if url.startswith("https://") else ""
+
+
+def ollama_signin_url() -> str:
+    """Ссылка входа в аккаунт Ollama для этого ПК (локальная Ollama отдаёт её в ответе 401), или ''."""
+    base = str(_cfg("ollama_url", "http://127.0.0.1:11434")).rstrip("/")
+    try:
+        r = requests.post(base + "/api/experimental/web_search", json={"query": "ollama", "max_results": 1}, timeout=15)
+    except requests.RequestException:
+        return ""
+    url = _signin_from(r) if r.status_code in (401, 403) else ""
+    if url:
+        _state["signin_url"] = url
+        log.get().info("ollama: ссылка для входа этого ПК: %s", url)
+    return url
+
+
 def ollama_search(query: str, n: int = 5):
     """Официальный бесплатный веб-поиск Ollama.
 
@@ -225,6 +247,10 @@ def ollama_search(query: str, n: int = 5):
         if r.ok:
             return _ollama_results(r.json(), n), code
         if code in (401, 403):  # не выполнен вход — второй путь не поможет
+            url = _signin_from(r)
+            if url and url != _state.get("signin_url"):
+                log.get().info("ollama: нужен вход в аккаунт, ссылка для этого ПК: %s", url)
+            _state["signin_url"] = url or _state.get("signin_url", "")
             break
     key = str(_cfg("ollama_api_key", "")).strip()
     if key:
@@ -258,7 +284,7 @@ ENGINES = [
 ]
 
 # Кто сработал последним — пробуем первым; кто отказал — не дёргаем 10 минут (не долбим тех, кто против ботов).
-_state = {"best": None, "cool": {}, "last": ""}
+_state = {"best": None, "cool": {}, "last": "", "signin_url": ""}
 
 
 def reset():

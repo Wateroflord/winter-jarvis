@@ -426,6 +426,9 @@ class SettingsDialog(QDialog):
         kf.addRow("Ключ API", key)
         gv.addLayout(kf)
         self.search_out = _label("", "muted")
+        self.search_out.setTextFormat(Qt.TextFormat.RichText)
+        self.search_out.setOpenExternalLinks(True)
+        self.search_out.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         gv.addWidget(self.search_out)
         v.addWidget(g)
         self.brain_status = _label("Проверяю…", "muted")
@@ -504,9 +507,28 @@ class SettingsDialog(QDialog):
         threading.Thread(target=work, daemon=True).start()
 
     def _ollama_signin(self):
+        self.search_out.setText("Готовлю ссылку для входа…")
+
+        def work():
+            url = ""
+            try:
+                if not self.a.llm.running():
+                    self.a.llm.start()
+                url = web.ollama_signin_url()
+            except Exception as e:  # noqa: BLE001
+                log.get().info("ollama signin: %s", e)
+            self.ui_call.emit(lambda: self._signin_done(url))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _signin_done(self, url):
+        if url:
+            QDesktopServices.openUrl(QUrl(url))
+            self.search_out.setText(
+                "Открыл страницу входа в браузере: войди (можно через Google) и нажми «Connect», потом — «Проверить поиск»."
+                f'<br>Ссылку можно открыть и на телефоне: <a href="{url}">{url}</a>')
+            return
         try:
-            if not self.a.llm.running():
-                self.a.llm.start()
             self.a.llm.signin()
             self.search_out.setText("Открыл окно входа. Перейди по ссылке из него, войди (или создай бесплатный аккаунт) "
                                     "и нажми «Connect». Потом — «Проверить поиск».")
@@ -523,6 +545,9 @@ class SettingsDialog(QDialog):
                 src = {"ollama": "✓ Веб-поиск Ollama работает", "wikipedia": "Нашлось только в Википедии — войди в Ollama",
                        "": "Ничего не нашлось"}.get(web._state["last"], f"✓ Нашёл через {web._state['last']}")
                 txt = src + (f": {res[0]['title']}" if res else "")
+                link = web._state.get("signin_url")
+                if web._state["last"] != "ollama" and link:
+                    txt += f'<br>Ссылка для входа этого ПК: <a href="{link}">{link}</a>'
             except Exception as e:  # noqa: BLE001
                 txt = f"Ошибка: {e}"
             self.ui_call.emit(lambda: self.search_out.setText(txt))

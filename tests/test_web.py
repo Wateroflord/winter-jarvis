@@ -134,3 +134,18 @@ def test_search_text_hints_when_only_wikipedia(monkeypatch):
     monkeypatch.setattr(web, "_wiki", lambda q: [{"title": "Краков", "url": "https://ru.wikipedia.org/wiki/Краков", "snippet": "город"}])
     t = web.search_text("краков")
     assert "Войти в Ollama" in t and "Краков (ru.wikipedia.org) — город" in t
+
+
+def test_ollama_signin_url_from_401(monkeypatch):
+    class R:
+        status_code, ok = 401, False
+
+        def json(self):
+            return {"error": "unauthorized", "signin_url": "https://ollama.com/connect?name=PC&key=abc"}
+
+    monkeypatch.setattr(web.requests, "post", lambda *a, **k: R())
+    monkeypatch.setattr(web, "CFG", {"ollama_url": "http://127.0.0.1:11434"})
+    monkeypatch.setattr(web, "_state", {"best": None, "cool": {}, "last": "", "signin_url": ""})
+    assert web.ollama_signin_url() == "https://ollama.com/connect?name=PC&key=abc"
+    web._state["signin_url"] = ""
+    assert web.ollama_search("q") == ([], 401) and web._state["signin_url"].startswith("https://ollama.com/connect")
