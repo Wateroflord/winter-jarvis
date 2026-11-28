@@ -129,6 +129,38 @@ def parse_bing(text: str):
     return out
 
 
+_JUNK = re.compile(r"(bing\.com|microsoft\.com|msn\.com|duckduckgo\.com|mojeek\.com|brave\.com|google\.|gstatic|"
+                   r"javascript:|/search\?|/settings|/preferences|/privacy|/about|/help|/login|/account|/images\?|/videos\?)", re.I)
+
+
+def parse_links(text: str, n: int = 8):
+    """Запасной разбор любой страницы поиска: внешние ссылки с осмысленным текстом (не зависит от вёрстки)."""
+    out, seen = [], set()
+    for href, inner in re.findall(r'<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>', text, re.S):
+        url = _ddg_url(htmllib.unescape(href))
+        title = _clean(inner)
+        dom = urllib.parse.urlparse(url).netloc
+        if _JUNK.search(url) or len(title) < 15 or dom in seen:
+            continue
+        seen.add(dom)
+        out.append({"title": title[:150], "url": url, "snippet": ""})
+        if len(out) >= n:
+            break
+    return out
+
+
+def parse_mojeek(text: str):
+    out = []
+    for b in re.findall(r"<li[^>]*>(.*?)</li>", text, re.S):
+        a = re.search(r'<a[^>]+class="title"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', b, re.S) or \
+            re.search(r'<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', b, re.S)
+        if not a or not a.group(1).startswith("http"):
+            continue
+        sn = re.search(r'<p class="s"[^>]*>(.*?)</p>', b, re.S)
+        out.append({"title": _clean(a.group(2)), "url": htmllib.unescape(a.group(1)), "snippet": _clean(sn.group(1)) if sn else ""})
+    return out
+
+
 def _wiki(query: str, lang="ru"):
     r = requests.get(f"https://{lang}.wikipedia.org/w/api.php", headers=WIKI_UA, timeout=10, params={
         "action": "query", "list": "search", "srsearch": query, "format": "json", "srlimit": 3, "utf8": 1})
@@ -140,21 +172,39 @@ def _wiki(query: str, lang="ru"):
     return out
 
 
+ENGINES = [
+    ("ddg", lambda q: requests.post("https://html.duckduckgo.com/html/", data={"q": q, "kl": "ru-ru"}, headers=UA, timeout=6),
+     parse_ddg_html),
+    ("bing", lambda q: requests.get("https://www.bing.com/search", params={"q": q, "setlang": "ru", "cc": "PL", "form": "QBLH"},
+                                    headers=UA, cookies={"SRCHHPGUSR": "ADLT=OFF", "BCP": "AD=1&AL=1&SM=1"}, timeout=6),
+     parse_bing),
+    ("mojeek", lambda q: requests.get("https://www.mojeek.com/search", params={"q": q}, headers=UA, timeout=6), parse_mojeek),
+    ("brave", lambda q: requests.get("https://search.brave.com/search", params={"q": q, "source": "web"}, headers=UA, timeout=6),
+     lambda t: []),
+]
+
+
+def _dump(name, text):
+    """Сохраняет страницу поиска, которую не удалось разобрать (только последнюю) — чтобы починить разбор."""
+    try:
+        from .paths import sub
+        (sub("debug") / f"search_{name}.html").write_text(text[:400_000], encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def search(query: str, n: int = 5):
-    """[{title, url, snippet}]: DuckDuckGo → Bing → Википедия (что первым ответит)."""
-    tries = [
-        ("ddg", lambda: requests.post("https://html.duckduckgo.com/html/", data={"q": query, "kl": "ru-ru"}, headers=UA, timeout=10),
-         parse_ddg_html),
-        ("ddg-lite", lambda: requests.get("https://lite.duckduckgo.com/lite/", params={"q": query, "kl": "ru-ru"}, headers=UA,
-                                          timeout=10), parse_ddg_lite),
-        ("bing", lambda: requests.get("https://www.bing.com/search", params={"q": query, "setlang": "ru", "cc": "PL"},
-                                      headers=UA, timeout=10), parse_bing),
-    ]
-    for name, get, parse in tries:
+    """[{title, url, snippet}]: по очереди DuckDuckGo, Bing, Mojeek, Brave, потом Википедия."""
+    for name, get, parse in ENGINES:
         try:
-            r = get()
+            r = get(query)
             res = parse(r.text) if r.ok else []
-            log.get().info("поиск %s: HTTP %s, результатов %d", name, r.status_code, len(res))
+            how = "разбор"
+            if not res and r.status_code == 200:
+                res, how = parse_links(r.text), "ссылки"
+                if not res:
+                    _dump(name, r.text)
+            log.get().info("поиск %s: HTTP %s, результатов %d (%s)", name, r.status_code, len(res), how)
             if res:
                 return res[:n]
         except Exception as e:  # noqa: BLE001
@@ -170,6 +220,13 @@ def search_text(query: str) -> str:
     res = search(query)
     if not res:
         return "Поиск ничего не нашёл (или интернет недоступен)."
+    if not any(r["snippet"] for r in res):
+        # без описаний — сразу читаем первую страницу, чтобы мозгу было из чего отвечать
+        try:
+            top = read_page(res[0]["url"], 2500)
+            res[0]["snippet"] = top
+        except Exception:  # noqa: BLE001
+            pass
     lines = []
     for i, r in enumerate(res, 1):
         dom = urllib.parse.urlparse(r["url"]).netloc.replace("www.", "")

@@ -76,6 +76,18 @@ def run(argv):
             return [x["title"] for x in r]
         check("internet: search", search, soft=True)
 
+        def engines():
+            res = {}
+            for name, get, parse in web.ENGINES:
+                try:
+                    r = get("Baldur's Gate 3 patch")
+                    (out / f"search_{name}.html").write_text(r.text[:400_000], encoding="utf-8")
+                    res[name] = [r.status_code, len(parse(r.text)), len(web.parse_links(r.text))]
+                except Exception as e:  # noqa: BLE001
+                    res[name] = str(e)[:80]
+            return res
+        check("internet: engines", engines, soft=True)
+
         def page():
             return web.read_page("https://ru.wikipedia.org/wiki/Краков")[:200]
         check("internet: read page", page, soft=True)

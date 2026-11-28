@@ -45,3 +45,22 @@ BING = """<ol id="b_results"><li class="b_algo" data-id=""><div class="b_tpcn"><
 def test_parse_bing():
     res = web.parse_bing(BING)
     assert res == [{"title": "Larian News", "url": "https://larian.com/news", "snippet": "Патч 8 для Baldur's Gate 3 вышел."}]
+
+
+def test_parse_links_generic():
+    page = """<a href="https://www.bing.com/x">Bing link that is long enough</a>
+    <a href="https://store.steampowered.com/news/app/1086940">Baldur's Gate 3 — Patch 8 Release Notes</a>
+    <a href="https://store.steampowered.com/other">Second link from the same domain here</a>
+    <a href="https://larian.com/x">short</a>
+    <a href="https://www.pcgamer.com/bg3-patch-8"><span>BG3 patch 8 is out <b>now</b> — everything new</span></a>"""
+    res = web.parse_links(page)
+    assert [r["url"] for r in res] == ["https://store.steampowered.com/news/app/1086940", "https://www.pcgamer.com/bg3-patch-8"]
+    assert res[1]["title"] == "BG3 patch 8 is out now — everything new"
+
+
+def test_parse_mojeek():
+    page = """<ul class="results-standard"><li class="r1"><a class="ob" href="https://larian.com/">larian.com</a>
+    <h2><a class="title" href="https://larian.com/news/patch-8">Patch 8 | Larian Studios</a></h2>
+    <p class="s">Patch 8 brings <strong>photo mode</strong></p></li></ul>"""
+    assert web.parse_mojeek(page) == [{"title": "Patch 8 | Larian Studios", "url": "https://larian.com/news/patch-8",
+                                      "snippet": "Patch 8 brings photo mode"}]
