@@ -267,7 +267,7 @@ def ollama_search(query: str, n: int = 5):
         code = r.status_code
         if r.ok:
             return _ollama_results(r.json(), n), code
-        log.get().info("ollama %s: HTTP %s %s", path, code, re.sub(r"\s+", " ", r.text or "")[:300])
+        log.get().info("ollama %s: HTTP %s %s", path, code, re.sub(r"\s+", " ", getattr(r, "text", "") or "")[:300])
         if code in (401, 403):  # не выполнен вход — второй путь не поможет
             url = _signin_from(r)
             if url and url != _state.get("signin_url"):
