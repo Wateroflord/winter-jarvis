@@ -93,3 +93,18 @@ def test_send_needs_yes_in_next_turn(monkeypatch):
     assert sent == [("Кириллу", "буду через час")] and r.startswith("отправлено")
     winterchat.tool_send(h, False, {"to": "Стасу", "text": "го", "_turn": 7})
     assert sent[-1] == ("Стасу", "го")
+
+
+def test_translate_intents():
+    cases = {
+        "Как по-польски «где здесь касса?»": ("translate", {"lang": "pl", "text": "где здесь касса"}),
+        "переведи на английский я опоздаю на работу": ("translate", {"lang": "en", "text": "я опоздаю на работу"}),
+        "переведи спасибо на немецкий": ("translate", {"lang": "de", "text": "спасибо"}),
+        "як польською де каса": ("translate", {"lang": "pl", "text": "де каса"}),
+        "переведи что продавец скажет по-польски": ("listen_foreign", {"lang": "pl"}),
+        "переведи с английского": ("listen_foreign", {"lang": "en"}),
+    }
+    for text, (name, args) in cases.items():
+        it = router.match(text)
+        assert it and (it.name, it.args) == (name, args), text
+    assert router.match("как дела").name == "howru"

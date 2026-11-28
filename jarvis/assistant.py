@@ -18,6 +18,11 @@ from .stt import STT
 from .text import parse_duration, plural, say_duration, split_wake
 from .tts import FOREIGN, TTS, is_downloaded
 
+LANGS = {"pl": "польский", "en": "английский", "uk": "украинский", "de": "немецкий"}
+TRANSLATE_PROMPT = ("Ты профессиональный переводчик. Переведи текст пользователя на {lang} язык — естественно, как сказал бы "
+                    "носитель в обычной жизни (магазин, работа, разговор). Ответь ТОЛЬКО переводом, без кавычек, "
+                    "транскрипции и пояснений.")
+
 STATE_TEXT = {
     "loading": "Загрузка…",
     "idle": "Жду «Джарвис»",
@@ -504,6 +509,24 @@ class Assistant(QObject):
     def _tool_send(self, args):
         return winterchat.tool_send(self, bool(self.cfg.get("winterchat_confirm", True)), args)
 
+    def translate(self, text: str, lang: str) -> str:
+        return self.llm.complete(TRANSLATE_PROMPT.format(lang=LANGS.get(lang, lang)), text).strip().strip("«»\"")
+
+    def say_foreign(self, text: str, lang: str):
+        """Показать перевод и произнести его голосом этого языка (русский голос польский читает плохо)."""
+        self.last_reply = text
+        self.replied.emit(text)
+        if self.cfg.get("tts_enabled") and self.ready_tts and lang in FOREIGN:
+            self._followup = False
+            self.tts.say(text, lang)
+        else:
+            self._idle()
+
+    def briefing_prompt(self) -> str:
+        return ("Пользователь сказал «доброе утро». Сделай короткий утренний брифинг: поздоровайся, "
+                "погода на сегодня одной фразой, потом 2–3 самые громкие новости своими словами по-русски. "
+                "Без источников и ссылок. Данные:\n" + self.briefing_data())
+
     def briefing_data(self) -> str:
         """Погода в городе пользователя + громкие новости — сырьё для брифинга."""
         city = (self.cfg.get("home_city") or "").strip()
@@ -661,13 +684,26 @@ class Assistant(QObject):
             h = datetime.now().hour
             g = "Доброе утро" if 5 <= h < 12 else "Добрый день" if 12 <= h < 18 else "Добрый вечер" if 18 <= h < 23 else "Доброй ночи"
             self.reply(f"{g}, {a}. Чем могу помочь?")
+        elif n == "translate":
+            if not self.llm_available() or not self.llm.has_model():
+                self.reply("Для перевода нужен мозг: настройки, вкладка «Мозг».", followup=False)
+                return
+            self._set_state("thinking", "Перевожу…")
+            if not is_downloaded(FOREIGN[args["lang"]][0]):
+                self.say_only("Секунду, скачиваю голос этого языка.")
+            try:
+                self.say_foreign(self.translate(args["text"], args["lang"]), args["lang"])
+            except Exception as e:  # noqa: BLE001
+                log.get().warning("translate: %s", e)
+                self.reply("Не получилось перевести.", followup=False)
+        elif n == "listen_foreign":
+            self.next_lang = args.get("lang") or "auto"
+            self.foreign_until = time.time() + 40
+            self.reply("Слушаю.", followup=False)
         elif n == "briefing":
             self._set_state("thinking", "Собираю брифинг…")
             if self.cfg.get("llm_enabled") and self.cfg.get("llm_internet", True):
-                data = self.briefing_data()
-                self.ask_llm("Пользователь сказал «доброе утро». Сделай короткий утренний брифинг голосом: поздоровайся, "
-                             "погода на сегодня одной фразой, потом 2–3 самые громкие новости своими словами по-русски. "
-                             "Без источников и ссылок. Данные:\n" + data)
+                self.ask_llm(self.briefing_prompt())
             else:
                 city = (self.cfg.get("home_city") or "").strip()
                 w = ""

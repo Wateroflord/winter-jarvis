@@ -250,6 +250,19 @@ class Ollama:
             pass
 
     # --- разговор ---
+    def complete(self, system: str, user: str, max_tokens: int = 300) -> str:
+        """Один короткий запрос без инструментов и истории (перевод и т.п.)."""
+        body = {"model": self.cfg.get("llm_model"), "stream": False, "think": False,
+                "keep_alive": self.cfg.get("llm_keep_alive") or "10m",
+                "options": {"temperature": 0.2, "num_ctx": NUM_CTX, "num_predict": max_tokens},
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        r = requests.post(self.url + "/api/chat", json=body, timeout=(5, 300))
+        if r.status_code == 400 and "think" in r.text:
+            body.pop("think")
+            r = requests.post(self.url + "/api/chat", json=body, timeout=(5, 300))
+        r.raise_for_status()
+        return ((r.json().get("message") or {}).get("content") or "").strip()
+
     def capabilities(self, model: str = "") -> list:
         """Что умеет модель: ["completion", "tools", "vision", ...] (по ответу Ollama /api/show)."""
         try:

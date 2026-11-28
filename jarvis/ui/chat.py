@@ -12,7 +12,7 @@ from PySide6.QtGui import QIcon, QTextDocument
 from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QTextBrowser, QVBoxLayout,
                                QWidget)
 
-from .. import log
+from .. import log, router
 from ..paths import resource
 from .theme import QSS
 
@@ -30,8 +30,15 @@ TOOL_NAMES = {
     "web_search": "открываю поиск", "set_volume": "громкость", "media": "музыка", "set_timer": "таймер",
     "take_screenshot": "скриншот", "system_status": "смотрю систему", "window": "окно", "type_text": "печатаю",
     "shutdown_timer": "выключение по таймеру", "power": "питание", "remember": "запоминаю", "forget": "забываю",
-    "read_winter_chat": "читаю Winter Chat",
+    "read_winter_chat": "читаю Winter Chat", "send_winter_chat": "Winter Chat", "morning_briefing": "собираю брифинг",
+    "news": "читаю новости", "look_at_screen": "смотрю на экран", "say_translation": "произношу перевод",
+    "listen_foreign": "слушаю собеседника", "dev_projects": "смотрю проекты", "open_unity_project": "открываю Unity",
+    "unity_build": "собираю билд", "open_roblox_place": "открываю Roblox Studio", "dev_errors": "читаю лог ошибок",
+    "translate": "перевожу",
 }
+
+
+LANG_NAMES = {"pl": "на польский", "en": "на английский", "uk": "на украинский", "de": "на немецкий"}
 
 
 def md_to_html(text: str) -> str:
@@ -183,6 +190,17 @@ class ChatWindow(QWidget):
                 raise RuntimeError("Мозг не запускается. Проверь Ollama в настройках.")
             if not a.chat_llm.has_model():
                 raise RuntimeError(f"Модель {self.cfg.get('llm_model')} не скачана: Настройки → «Мозг».")
+            it = router.match(text)
+            if it and it.name == "translate":  # перевод — отдельным точным запросом и голосом нужного языка
+                self.tool.emit("translate", LANG_NAMES.get(it.args["lang"], ""))
+                tr = a.translate(it.args["text"], it.args["lang"])
+                if a.ready_tts and a.cfg.get("tts_enabled"):
+                    a.tts.say(tr, it.args["lang"])
+                self.done.emit(tr)
+                return
+            if it and it.name == "briefing":
+                self.tool.emit("morning_briefing", "")
+                text = a.briefing_prompt()
             gpu = a.sensors.gpu.name if a.sensors and a.sensors.gpu.ok else "нет данных"
             on_sentence = (lambda s: a.tts.say(s)) if speak and a.ready_tts else None
             answer = a.chat_llm.chat(text, a.run_tool, gpu_name=gpu, mode="chat", on_piece=self.piece.emit,

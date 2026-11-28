@@ -34,6 +34,31 @@ R_STOP = re.compile(r"^(стоп|хватит|замолчи|замолчать|
                     r"цыц|ша|годі|досить|замовкни|мовчи|стоп стоп|прекрати|не говори)$")
 R_THANKS = re.compile(r"^(спасибо|спасибо большое|благодарю|дякую|дякую тобі|спс|сенкс|спасибки|красава|молодец|"
                       r"спасибо джарвис|отлично спасибо|супер спасибо|класс спасибо)$")
+_LANG_WORD = (r"(польск\w*|польськ\w*|англ\w*|украинск\w*|українськ\w*|немецк\w*|німецьк\w*|"
+              r"по польски|по английски|по украински|по немецки)")
+R_TRANSLATE = [
+    re.compile(r"^(как|як) (будет |буде |сказать |сказати )?(по |на )?" + _LANG_WORD + r" (.+)$"),
+    re.compile(r"^(переведи|переклади|перекладі|скажи|скажи мне) (на |по )?" + _LANG_WORD + r" (.+)$"),
+    re.compile(r"^(переведи|переклади) (.+?) (на|по) " + _LANG_WORD + r"$"),
+]
+R_LISTEN_FOREIGN = re.compile(r"^(переведи|переклади|послушай|послухай)( что| що| то что| то що)? (он|она|они|вин|він|вона|вони|"
+                              r"человек|людина|продавец|продавець|кассир|касир)( мне)? (скажет|скаже|говорит|каже|сказал|сказав)"
+                              r"( по | на )?" + _LANG_WORD + r"?$|^(переведи|переклади) с " + _LANG_WORD + r"$")
+
+
+def lang_code(word: str) -> str:
+    w = word or ""
+    if "польс" in w or "польськ" in w:
+        return "pl"
+    if "англ" in w:
+        return "en"
+    if "украин" in w or "україн" in w:
+        return "uk"
+    if "немец" in w or "німецьк" in w:
+        return "de"
+    return ""
+
+
 R_HELLO = re.compile(r"^(привет|приветик|здравствуй|здравствуйте|добрый (день|вечер)|хай|ку|здарова|"
                      r"здорово|вітаю|привіт|добрий (день|вечір)|салам|хелло|hello|hi|йо)( джарвис)?$")
 R_BRIEFING = re.compile(r"^((с )?добр(ое|ым) утр(о|ом)|доброго ранку|доброе утречко|утро доброе|"
@@ -150,6 +175,20 @@ def match(text: str):
         return Intent("thanks")
     if R_BRIEFING.match(n):
         return Intent("briefing")
+    m = R_LISTEN_FOREIGN.match(n)
+    if m:
+        word = next((g for g in m.groups()[::-1] if g and lang_code(g)), "")
+        return Intent("listen_foreign", {"lang": lang_code(word) or "auto"})
+    for i, rx in enumerate(R_TRANSLATE):
+        m = rx.match(n)
+        if m:
+            if i == 2:
+                text, word = m.group(2), m.group(4)
+            else:
+                word, text = m.group(m.lastindex - 1), m.group(m.lastindex)
+            code = lang_code(word)
+            if code and text.strip():
+                return Intent("translate", {"lang": code, "text": text.strip()})
     if R_HELLO.match(n):
         return Intent("hello")
     if R_HOWRU.match(n):
