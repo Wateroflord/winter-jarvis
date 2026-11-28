@@ -216,17 +216,38 @@ def _signin_from(r) -> str:
 
 
 def ollama_signin_url() -> str:
-    """Ссылка входа в аккаунт Ollama для этого ПК (локальная Ollama отдаёт её в ответе 401), или ''."""
+    """Ссылка входа в аккаунт Ollama для этого ПК, или ''.
+
+    Локальная Ollama отдаёт её в ответе 401 на POST /api/me (так же делает «ollama signin»),
+    в новых версиях — ещё и в ответе веб-поиска.
+    """
     base = str(_cfg("ollama_url", "http://127.0.0.1:11434")).rstrip("/")
-    try:
-        r = requests.post(base + "/api/experimental/web_search", json={"query": "ollama", "max_results": 1}, timeout=15)
-    except requests.RequestException:
-        return ""
-    url = _signin_from(r) if r.status_code in (401, 403) else ""
+    url = ""
+    for path, body in (("/api/me", None), ("/api/experimental/web_search", {"query": "ollama", "max_results": 1})):
+        try:
+            r = requests.post(base + path, json=body, timeout=15)
+        except requests.RequestException:
+            return ""
+        if r.status_code in (401, 403):
+            url = _signin_from(r)
+            if url:
+                break
+        elif path == "/api/me" and r.ok:
+            return ""  # вход уже выполнен
     if url:
         _state["signin_url"] = url
         log.get().info("ollama: ссылка для входа этого ПК: %s", url)
     return url
+
+
+def ollama_user() -> str:
+    """Имя аккаунта Ollama, если этот ПК уже подключён, иначе ''."""
+    base = str(_cfg("ollama_url", "http://127.0.0.1:11434")).rstrip("/")
+    try:
+        r = requests.post(base + "/api/me", timeout=10)
+        return str((r.json() or {}).get("name") or (r.json() or {}).get("email") or "") if r.ok else ""
+    except (requests.RequestException, ValueError):
+        return ""
 
 
 def ollama_search(query: str, n: int = 5):
@@ -250,7 +271,9 @@ def ollama_search(query: str, n: int = 5):
             url = _signin_from(r)
             if url and url != _state.get("signin_url"):
                 log.get().info("ollama: нужен вход в аккаунт, ссылка для этого ПК: %s", url)
-            _state["signin_url"] = url or _state.get("signin_url", "")
+                _state["signin_url"] = url
+            elif not _state.get("signin_url"):
+                ollama_signin_url()
             break
     key = str(_cfg("ollama_api_key", "")).strip()
     if key:

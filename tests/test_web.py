@@ -106,7 +106,7 @@ def test_ollama_search(monkeypatch):
         def json(self):
             return self._d
 
-    def fake_post(url, json=None, headers=None, timeout=None):
+    def fake_post(url, json=None, headers=None, timeout=None):  # noqa: A002
         seen.append((url, (headers or {}).get("Authorization")))
         if url.startswith("http://127.0.0.1"):
             return R(401)
@@ -117,9 +117,13 @@ def test_ollama_search(monkeypatch):
         pass
 
     monkeypatch.setattr(web.requests, "post", fake_post)
+    monkeypatch.setattr(web, "_state", {"best": None, "cool": {}, "last": "", "signin_url": ""})
     monkeypatch.setattr(web, "CFG", Cfg(ollama_url="http://127.0.0.1:11434"))
     assert web.ollama_search("bg3") == ([], 401)  # без входа и без ключа — пусто
-    assert seen == [("http://127.0.0.1:11434/api/experimental/web_search", None)]
+    # поиск получил 401, потом спросил у Ollama ссылку для входа (/api/me, затем веб-поиск)
+    assert [u for u, _ in seen] == ["http://127.0.0.1:11434/api/experimental/web_search",
+                                    "http://127.0.0.1:11434/api/me",
+                                    "http://127.0.0.1:11434/api/experimental/web_search"]
     seen.clear()
     monkeypatch.setattr(web, "CFG", Cfg(ollama_url="http://127.0.0.1:11434", ollama_api_key="k1"))
     res, code = web.ollama_search("bg3")
@@ -149,3 +153,18 @@ def test_ollama_signin_url_from_401(monkeypatch):
     assert web.ollama_signin_url() == "https://ollama.com/connect?name=PC&key=abc"
     web._state["signin_url"] = ""
     assert web.ollama_search("q") == ([], 401) and web._state["signin_url"].startswith("https://ollama.com/connect")
+
+
+def test_ollama_user(monkeypatch):
+    class R:
+        def __init__(self, code, d):
+            self.status_code, self.ok, self._d = code, code == 200, d
+
+        def json(self):
+            return self._d
+
+    monkeypatch.setattr(web, "CFG", {"ollama_url": "http://127.0.0.1:11434"})
+    monkeypatch.setattr(web.requests, "post", lambda *a, **k: R(200, {"name": "water"}))
+    assert web.ollama_user() == "water"
+    monkeypatch.setattr(web.requests, "post", lambda *a, **k: R(401, {"error": "unauthorized"}))
+    assert web.ollama_user() == ""

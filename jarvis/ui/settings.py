@@ -542,7 +542,9 @@ class SettingsDialog(QDialog):
             web.reset()
             try:
                 res = web.search("Baldur's Gate 3 последний патч")
-                src = {"ollama": "✓ Веб-поиск Ollama работает", "wikipedia": "Нашлось только в Википедии — войди в Ollama",
+                user = web.ollama_user() if web._state["last"] == "ollama" else ""
+                src = {"ollama": "✓ Веб-поиск Ollama работает" + (f" (аккаунт {user})" if user else ""),
+                       "wikipedia": "Нашлось только в Википедии — войди в Ollama",
                        "": "Ничего не нашлось"}.get(web._state["last"], f"✓ Нашёл через {web._state['last']}")
                 txt = src + (f": {res[0]['title']}" if res else "")
                 link = web._state.get("signin_url")
