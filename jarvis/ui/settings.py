@@ -137,6 +137,10 @@ class SettingsDialog(QDialog):
         close = QPushButton("Закрыть")
         close.clicked.connect(self.close)
         v.addLayout(_row("stretch", close))
+        # В QDialog Enter в любом поле «нажимает» кнопку по умолчанию — здесь это выключало прослушивание.
+        for b in self.findChildren(QPushButton):
+            b.setAutoDefault(False)
+            b.setDefault(False)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
         self._timer.start(250)

@@ -375,6 +375,19 @@ def _smoke_finish(app, out):
             app.qapp.processEvents()
             time.sleep(0.03)
         app.settings_dlg.grab().save(os.path.join(out, "settings_brain.png"), "PNG")
+        # Enter в поле настроек не должен «нажимать» кнопку прослушивания
+        from PySide6.QtCore import Qt as _Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QLineEdit as _LE
+        was = app.cfg.get("listening")
+        edit = next((e for e in app.settings_dlg.findChildren(_LE) if e.isVisible()), None)
+        if edit is not None:
+            edit.setFocus()
+            QTest.keyClick(edit, _Qt.Key.Key_Return)
+            app.qapp.processEvents()
+            if app.cfg.get("listening") != was:
+                ERRORS.append("Enter в поле настроек переключил прослушивание")
+                app.assistant.set_listening(was, speak=False)
         app.settings_dlg.open_tab("Память")
         for _ in range(10):
             app.qapp.processEvents()
