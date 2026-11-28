@@ -1,4 +1,4 @@
-"""Интернет для мозга: погода (Open-Meteo), поиск (веб-поиск Ollama → DuckDuckGo/Yahoo/Bing → Википедия), чтение страниц. Всё бесплатно, без ключей."""
+"""Интернет для мозга: погода (Open-Meteo), поиск (Tavily → веб-поиск Ollama → DuckDuckGo/Yahoo/Bing → Википедия), чтение страниц. Всё бесплатно, без ключей."""
 import html as htmllib
 import re
 import time
@@ -207,6 +207,23 @@ def _ollama_results(data, n):
     return out
 
 
+def tavily_search(query: str, n: int = 5):
+    """Tavily — официальный поисковый API для ИИ. Без ключа (keyless) — бесплатно, но с ограничением частоты;
+    со своим бесплатным ключом (app.tavily.com) — 1000 поисков в месяц. Возвращает (результаты, код ответа)."""
+    key = str(_cfg("tavily_api_key", "")).strip()
+    headers = {"Content-Type": "application/json", "User-Agent": UA["User-Agent"]}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    else:
+        headers["X-Tavily-Access-Mode"] = "keyless"
+    body = {"query": query, "max_results": max(1, min(10, n)), "search_depth": "basic"}
+    r = requests.post("https://api.tavily.com/search", json=body, headers=headers, timeout=20)
+    if not r.ok:
+        log.get().info("tavily: HTTP %s %s", r.status_code, re.sub(r"\s+", " ", getattr(r, "text", "") or "")[:300])
+        return [], r.status_code
+    return _ollama_results(r.json(), n), r.status_code
+
+
 def _signin_from(r) -> str:
     try:
         url = (r.json() or {}).get("signin_url") or ""
@@ -331,17 +348,20 @@ def _dump(name, text):
 def search(query: str, n: int = 5):
     """[{title, url, snippet}]: веб-поиск Ollama → обычные поисковики (кто пустит) → Википедия."""
     now = time.time()
-    if _state["cool"].get("ollama", 0) <= now:
+    for name, fn in (("tavily", tavily_search), ("ollama", ollama_search)):
+        if _state["cool"].get(name, 0) > now:
+            continue
         try:
-            res, code = ollama_search(query, n)
-            log.get().info("поиск ollama: HTTP %s, результатов %d", code, len(res))
+            res, code = fn(query, n)
+            log.get().info("поиск %s: HTTP %s, результатов %d", name, code, len(res))
             if res:
-                _state["last"] = "ollama"
+                _state["last"] = name
                 return res[:n]
-            _state["cool"]["ollama"] = now + (600 if code else 60)
+            # 402 — платно (Ollama), 401/403 — нет входа или ключ неверный: не дёргаем полдня
+            _state["cool"][name] = now + (12 * 3600 if code in (401, 402, 403) else 600 if code else 60)
         except Exception as e:  # noqa: BLE001
-            log.get().info("поиск ollama: %s", e.__class__.__name__)
-            _state["cool"]["ollama"] = now + 120
+            log.get().info("поиск %s: %s", name, e.__class__.__name__)
+            _state["cool"][name] = now + 120
     order = sorted(ENGINES, key=lambda e: e[0] != _state["best"])
     for name, get, parse in order:
         if _state["cool"].get(name, 0) > now:
@@ -384,8 +404,8 @@ def search_text(query: str) -> str:
             pass
     lines = []
     if _state["last"] == "wikipedia":
-        lines.append("(ВАЖНО — обязательно скажи это пользователю: полный веб-поиск не включён, поэтому искал только в "
-                     "Википедии. Чтобы включить: Настройки Джарвиса → Мозг → «Войти в Ollama», один раз, бесплатно.)")
+        lines.append("(ВАЖНО — скажи это пользователю: веб-поиск сейчас не ответил (скорее всего лимит бесплатного поиска), "
+                     "поэтому искал только в Википедии. Помогает свой бесплатный ключ Tavily: Настройки Джарвиса → Мозг.)")
     for i, r in enumerate(res, 1):
         dom = urllib.parse.urlparse(r["url"]).netloc.replace("www.", "")
         lines.append(f"{i}. {r['title']} ({dom}) — {r['snippet']} [{r['url']}]")

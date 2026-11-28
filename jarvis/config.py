@@ -30,6 +30,7 @@ DEFAULTS = {
     "ollama_url": "http://127.0.0.1:11434",
     "llm_keep_alive": "10m",          # через сколько выгрузить модель из видеопамяти без дела
     "llm_persona": "movie",           # movie / sassy / polite — характер
+    "tavily_api_key": "",             # необязательно: свой бесплатный ключ Tavily (1000 поисков в месяц)
     "ollama_api_key": "",             # необязательно: ключ ollama.com для веб-поиска (иначе — вход через «ollama signin»)
     "llm_internet": True,             # погода и поиск в интернете для мозга
     "home_city": "",                  # город для «какая погода» без названия города

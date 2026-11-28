@@ -73,7 +73,7 @@ def run(argv):
             r = web.search("Baldur's Gate 3 Larian")
             if not r:
                 raise AssertionError("пусто")
-            return [x["title"] for x in r]
+            return {"источник": web._state.get("last"), "результаты": [x["title"] for x in r]}
         check("internet: search", search, soft=True)
 
         def engines():

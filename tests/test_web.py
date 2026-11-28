@@ -90,6 +90,7 @@ def test_search_prefers_last_working_engine(monkeypatch):
     monkeypatch.setattr(web, "ENGINES", [eng("a", 202, []), eng("b", 200, good), eng("c", 200, good)])
     monkeypatch.setattr(web, "_state", {"best": None, "cool": {}, "last": ""})
     monkeypatch.setattr(web, "ollama_search", lambda q, n=5: ([], 401))
+    monkeypatch.setattr(web, "tavily_search", lambda q, n=5: ([], 429))
     monkeypatch.setattr(web, "_dump", lambda *a: None)
     assert web.search("q") == good and calls == ["a", "b"]
     calls.clear()
@@ -134,10 +135,11 @@ def test_ollama_search(monkeypatch):
 def test_search_text_hints_when_only_wikipedia(monkeypatch):
     monkeypatch.setattr(web, "_state", {"best": None, "cool": {}, "last": ""})
     monkeypatch.setattr(web, "ollama_search", lambda q, n=5: ([], 401))
+    monkeypatch.setattr(web, "tavily_search", lambda q, n=5: ([], 429))
     monkeypatch.setattr(web, "ENGINES", [])
     monkeypatch.setattr(web, "_wiki", lambda q: [{"title": "Краков", "url": "https://ru.wikipedia.org/wiki/Краков", "snippet": "город"}])
     t = web.search_text("краков")
-    assert "Войти в Ollama" in t and "Краков (ru.wikipedia.org) — город" in t
+    assert "Tavily" in t and "Краков (ru.wikipedia.org) — город" in t
 
 
 def test_ollama_signin_url_from_401(monkeypatch):
@@ -168,3 +170,43 @@ def test_ollama_user(monkeypatch):
     assert web.ollama_user() == "water"
     monkeypatch.setattr(web.requests, "post", lambda *a, **k: R(401, {"error": "unauthorized"}))
     assert web.ollama_user() == ""
+
+
+def test_tavily_keyless_and_key(monkeypatch):
+    seen = []
+
+    class R:
+        status_code, ok, text = 200, True, ""
+
+        def json(self):
+            return {"query": "q", "results": [{"title": "Patch 8", "url": "https://larian.com/p8", "content": "Photo mode", "score": 0.9}]}
+
+    def fake_post(url, json=None, headers=None, timeout=None):  # noqa: A002
+        seen.append((url, dict(headers), json))
+        return R()
+
+    monkeypatch.setattr(web.requests, "post", fake_post)
+    monkeypatch.setattr(web, "CFG", {})
+    res, code = web.tavily_search("bg3", 3)
+    assert code == 200 and res == [{"title": "Patch 8", "url": "https://larian.com/p8", "snippet": "Photo mode"}]
+    url, h, body = seen[-1]
+    assert url == "https://api.tavily.com/search" and h["X-Tavily-Access-Mode"] == "keyless" and "Authorization" not in h
+    assert body["query"] == "bg3" and body["max_results"] == 3
+    monkeypatch.setattr(web, "CFG", {"tavily_api_key": "tvly-1"})
+    web.tavily_search("bg3")
+    assert seen[-1][1]["Authorization"] == "Bearer tvly-1" and "X-Tavily-Access-Mode" not in seen[-1][1]
+
+
+def test_search_uses_tavily_first_and_pauses_paid_ollama(monkeypatch):
+    good = [{"title": "T", "url": "https://x.com", "snippet": "s"}]
+    monkeypatch.setattr(web, "_state", {"best": None, "cool": {}, "last": "", "signin_url": ""})
+    monkeypatch.setattr(web, "ENGINES", [])
+    monkeypatch.setattr(web, "tavily_search", lambda q, n=5: (good, 200))
+    monkeypatch.setattr(web, "ollama_search", lambda q, n=5: (_ for _ in ()).throw(AssertionError("не нужен")))
+    assert web.search("q") == good and web._state["last"] == "tavily"
+    monkeypatch.setattr(web, "tavily_search", lambda q, n=5: ([], 429))
+    monkeypatch.setattr(web, "ollama_search", lambda q, n=5: ([], 402))
+    monkeypatch.setattr(web, "_wiki", lambda q: [])
+    web._state["cool"].clear()
+    web.search("q")
+    assert web._state["cool"]["ollama"] - web._state["cool"]["tavily"] > 3600  # платный Ollama — на полдня
