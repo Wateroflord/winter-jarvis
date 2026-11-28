@@ -1,6 +1,8 @@
-"""Интернет для мозга: погода (Open-Meteo), поиск (DuckDuckGo → Википедия), чтение страниц. Всё бесплатно, без ключей."""
+"""Интернет для мозга: погода (Open-Meteo), поиск (Bing RSS / DuckDuckGo / Yahoo … → Википедия), чтение страниц. Всё бесплатно, без ключей."""
 import html as htmllib
+import json
 import re
+import time
 import urllib.parse
 from datetime import datetime
 
@@ -129,7 +131,7 @@ def parse_bing(text: str):
     return out
 
 
-_JUNK = re.compile(r"(bing\.com|microsoft\.com|msn\.com|duckduckgo\.com|mojeek\.com|brave\.com|google\.|gstatic|"
+_JUNK = re.compile(r"(bing\.com|microsoft\.com|msn\.com|duckduckgo\.com|mojeek\.com|brave\.com|google\.|gstatic|yahoo\.|yimg\.|"
                    r"javascript:|/search\?|/settings|/preferences|/privacy|/about|/help|/login|/account|/images\?|/videos\?)", re.I)
 
 
@@ -137,7 +139,7 @@ def parse_links(text: str, n: int = 8):
     """Запасной разбор любой страницы поиска: внешние ссылки с осмысленным текстом (не зависит от вёрстки)."""
     out, seen = [], set()
     for href, inner in re.findall(r'<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>', text, re.S):
-        url = _ddg_url(htmllib.unescape(href))
+        url = _yahoo_url(_ddg_url(htmllib.unescape(href)))
         title = _clean(inner)
         dom = urllib.parse.urlparse(url).netloc
         if _JUNK.search(url) or len(title) < 15 or dom in seen:
@@ -161,6 +163,80 @@ def parse_mojeek(text: str):
     return out
 
 
+def _clean_x(s: str) -> str:
+    """Текст из RSS/JSON, где HTML бывает экранирован (&lt;b&gt;) или обёрнут в CDATA."""
+    s = re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", s or "", flags=re.S)
+    return _clean(htmllib.unescape(s))
+
+
+def parse_bing_rss(text: str):
+    """Bing с format=rss отдаёт обычный XML без JavaScript — самый устойчивый вариант."""
+    out = []
+    for it in re.findall(r"<item>(.*?)</item>", text, re.S):
+        t = re.search(r"<title>(.*?)</title>", it, re.S)
+        u = re.search(r"<link>(.*?)</link>", it, re.S)
+        d = re.search(r"<description>(.*?)</description>", it, re.S)
+        url = htmllib.unescape(re.sub(r"<!\[CDATA\[|\]\]>", "", u.group(1)).strip()) if u else ""
+        if t and url.startswith("http"):
+            out.append({"title": _clean_x(t.group(1)), "url": url, "snippet": _clean_x(d.group(1)) if d else ""})
+    return out
+
+
+def _yahoo_url(href: str) -> str:
+    m = re.search(r"/RU=([^/]+)/R[KS]=", href)
+    return urllib.parse.unquote(m.group(1)) if m else href
+
+
+def parse_yahoo(text: str):
+    out = []
+    for b in re.split(r'(?=<div[^>]+class="[^"]*\balgo\b)', text)[1:]:
+        a = re.search(r"<h3[^>]*>.*?<a([^>]*)>(.*?)</a>", b, re.S)
+        if not a:
+            continue
+        href = re.search(r'href="([^"]+)"', a.group(1))
+        if not href or "cbclk" in href.group(1):  # реклама
+            continue
+        url = _yahoo_url(htmllib.unescape(href.group(1)))
+        if not url.startswith("http") or "yahoo.com" in urllib.parse.urlparse(url).netloc:
+            continue
+        al = re.search(r'aria-label="([^"]+)"', a.group(1))
+        title = _clean(al.group(1)) if al else ""
+        if not title:
+            title = _clean(re.sub(r"<span[^>]*>.*?</span>", "", a.group(2), count=1, flags=re.S)) or _clean(a.group(2))
+        sn = re.search(r'class="[^"]*compText[^"]*"[^>]*>(.*?)</div>', b, re.S)
+        out.append({"title": title, "url": url, "snippet": _clean(sn.group(1)) if sn else ""})
+    return out
+
+
+def parse_ddg_js(text: str):
+    """Ответ links.duckduckgo.com/d.js: JSON-массив внутри DDG.pageLayout.load('d', [...])."""
+    i = text.find("DDG.pageLayout.load('d',")
+    if i < 0:
+        return []
+    try:
+        items, _ = json.JSONDecoder().raw_decode(text[i + len("DDG.pageLayout.load('d',"):].lstrip())
+    except ValueError:
+        return []
+    out = []
+    for it in items:
+        url = it.get("u") or ""
+        if not url.startswith("http") or "duckduckgo.com" in url:
+            continue
+        out.append({"title": _clean(it.get("t", "")), "url": url, "snippet": _clean(it.get("a", ""))})
+    return out
+
+
+def _ddg_api(q: str):
+    s = requests.Session()
+    s.headers.update(UA)
+    r = s.get("https://duckduckgo.com/", params={"q": q, "kl": "ru-ru"}, timeout=6)
+    m = re.search(r"vqd=[\"']?([\d-]+)", r.text)
+    if not m:
+        return r
+    return s.get("https://links.duckduckgo.com/d.js", timeout=6, headers={"Referer": "https://duckduckgo.com/"},
+                 params={"q": q, "vqd": m.group(1), "kl": "ru-ru", "l": "ru-ru", "s": "0", "df": "", "ex": "-1"})
+
+
 def _wiki(query: str, lang="ru"):
     r = requests.get(f"https://{lang}.wikipedia.org/w/api.php", headers=WIKI_UA, timeout=10, params={
         "action": "query", "list": "search", "srsearch": query, "format": "json", "srlimit": 3, "utf8": 1})
@@ -173,15 +249,21 @@ def _wiki(query: str, lang="ru"):
 
 
 ENGINES = [
-    ("ddg", lambda q: requests.post("https://html.duckduckgo.com/html/", data={"q": q, "kl": "ru-ru"}, headers=UA, timeout=6),
-     parse_ddg_html),
-    ("bing", lambda q: requests.get("https://www.bing.com/search", params={"q": q, "setlang": "ru", "cc": "PL", "form": "QBLH"},
+    ("bing_rss", lambda q: requests.get("https://www.bing.com/search", params={"q": q, "format": "rss", "setlang": "ru"},
+                                        headers=UA, timeout=6), parse_bing_rss),
+    ("ddg", lambda q: requests.post("https://html.duckduckgo.com/html/", data={"q": q, "kl": "ru-ru"},
+                                    headers={**UA, "Referer": "https://html.duckduckgo.com/"}, timeout=6), parse_ddg_html),
+    ("ddg_api", _ddg_api, parse_ddg_js),
+    ("yahoo", lambda q: requests.get("https://search.yahoo.com/search", params={"p": q, "ei": "UTF-8"}, headers=UA, timeout=6),
+     parse_yahoo),
+    ("bing", lambda q: requests.get("https://www.bing.com/search", params={"q": q, "setlang": "ru", "form": "QBLH"},
                                     headers=UA, cookies={"SRCHHPGUSR": "ADLT=OFF", "BCP": "AD=1&AL=1&SM=1"}, timeout=6),
      parse_bing),
     ("mojeek", lambda q: requests.get("https://www.mojeek.com/search", params={"q": q}, headers=UA, timeout=6), parse_mojeek),
-    ("brave", lambda q: requests.get("https://search.brave.com/search", params={"q": q, "source": "web"}, headers=UA, timeout=6),
-     lambda t: []),
 ]
+
+# Кто сработал последним — пробуем первым; кто отказал (капча/лимит) — пропускаем 10 минут.
+_state = {"best": None, "cool": {}}
 
 
 def _dump(name, text):
@@ -194,8 +276,12 @@ def _dump(name, text):
 
 
 def search(query: str, n: int = 5):
-    """[{title, url, snippet}]: по очереди DuckDuckGo, Bing, Mojeek, Brave, потом Википедия."""
-    for name, get, parse in ENGINES:
+    """[{title, url, snippet}]: поисковики по очереди (последний удачный — первым), потом Википедия."""
+    now = time.time()
+    order = sorted(ENGINES, key=lambda e: e[0] != _state["best"])
+    for name, get, parse in order:
+        if _state["cool"].get(name, 0) > now:
+            continue
         try:
             r = get(query)
             res = parse(r.text) if r.ok else []
@@ -206,15 +292,17 @@ def search(query: str, n: int = 5):
                     _dump(name, r.text)
             log.get().info("поиск %s: HTTP %s, результатов %d (%s)", name, r.status_code, len(res), how)
             if res:
+                _state["best"] = name
                 return res[:n]
+            _state["cool"][name] = now + 600
         except Exception as e:  # noqa: BLE001
             log.get().info("поиск %s: %s", name, e.__class__.__name__)
+            _state["cool"][name] = now + 120
     try:
         return _wiki(query)[:n]
     except Exception as e:  # noqa: BLE001
         log.get().info("wiki: %s", e)
     return []
-
 
 def search_text(query: str) -> str:
     res = search(query)

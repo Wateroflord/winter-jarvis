@@ -64,3 +64,51 @@ def test_parse_mojeek():
     <p class="s">Patch 8 brings <strong>photo mode</strong></p></li></ul>"""
     assert web.parse_mojeek(page) == [{"title": "Patch 8 | Larian Studios", "url": "https://larian.com/news/patch-8",
                                       "snippet": "Patch 8 brings photo mode"}]
+
+
+def test_parse_bing_rss():
+    rss = """<?xml version="1.0" encoding="utf-8" ?><rss version="2.0"><channel><title>Bing: bg3</title>
+    <item><title>Patch 8 | Larian Studios</title><link>https://larian.com/news/patch-8</link>
+    <description>Patch 8 brings &lt;b&gt;photo mode&lt;/b&gt; &amp; more</description><pubDate>Mon, 01 Jan 2026</pubDate></item>
+    <item><title><![CDATA[Второй]]></title><link>https://example.com/?a=1&amp;b=2</link><description></description></item>
+    </channel></rss>"""
+    assert web.parse_bing_rss(rss) == [
+        {"title": "Patch 8 | Larian Studios", "url": "https://larian.com/news/patch-8", "snippet": "Patch 8 brings photo mode & more"},
+        {"title": "Второй", "url": "https://example.com/?a=1&b=2", "snippet": ""}]
+
+
+def test_parse_yahoo():
+    page = """<div class="dd algo algo-sr relsrch Sr"><div class="compTitle"><h3 class="title tc d-ib w-100p">
+    <a class="d-ib fz-20" href="https://r.search.yahoo.com/_ylt=Awr/RV=2/RE=17/RO=10/RU=https%3a%2f%2flarian.com%2fnews%2fpatch-8/RK=2/RS=abc-"
+    referrerpolicy="origin" target="_blank" aria-label="Patch 8 | Larian Studios"><span class="d-ib">larian.com › news</span>Patch 8 | Larian Studios</a></h3></div>
+    <div class="compText aAbs"><p class="fz-14"><span class=" fc-falcon">Patch 8 brings <b>photo mode</b></span></p></div></div>
+    <div class="dd algo"><h3><a href="https://r.search.yahoo.com/cbclk/ad">Ad</a></h3></div>"""
+    assert web.parse_yahoo(page) == [{"title": "Patch 8 | Larian Studios", "url": "https://larian.com/news/patch-8",
+                                     "snippet": "Patch 8 brings photo mode"}]
+
+
+def test_parse_ddg_js():
+    js = ("if (DDG.deep) DDG.deep.setUpstream(\"bingv7aa\");DDG.pageLayout.load('a',[]);"
+          "if (DDG.pageLayout) DDG.pageLayout.load('d',[{\"a\":\"Patch 8 brings <b>photo mode</b>\",\"t\":\"Patch 8\","
+          "\"u\":\"https://larian.com/news/patch-8\"},{\"u\":\"https://duckduckgo.com/y.js?ad\",\"t\":\"ad\"},{\"n\":\"/d.js?q=x&s=10\"}]);"
+          "DDG.duckbar.load('images');")
+    assert web.parse_ddg_js(js) == [{"title": "Patch 8", "url": "https://larian.com/news/patch-8", "snippet": "Patch 8 brings photo mode"}]
+
+
+def test_search_prefers_last_working_engine(monkeypatch):
+    calls = []
+
+    class R:
+        def __init__(self, code, text=""):
+            self.status_code, self.text, self.ok = code, text, code == 200
+
+    def eng(name, code, res):
+        return (name, lambda q: calls.append(name) or R(code), lambda t: list(res))
+
+    good = [{"title": "T", "url": "https://x.com", "snippet": "s"}]
+    monkeypatch.setattr(web, "ENGINES", [eng("a", 202, []), eng("b", 200, good), eng("c", 200, good)])
+    monkeypatch.setattr(web, "_state", {"best": None, "cool": {}})
+    monkeypatch.setattr(web, "_dump", lambda *a: None)
+    assert web.search("q") == good and calls == ["a", "b"]
+    calls.clear()
+    assert web.search("q2") == good and calls == ["b"]  # «a» на паузе, «b» первым
