@@ -6,6 +6,7 @@ import time
 import numpy as np
 
 from . import log
+from .audio import play
 from .downloads import download, hf_url
 from .paths import models_dir
 from .text import clean_for_speech
@@ -121,8 +122,8 @@ class TTS(threading.Thread):
                 self.speaking = True
                 if self.on_start:
                     self.on_start(len(data) / sr)
-                sd.play(data, sr)
-                end = time.time() + len(data) / sr + 0.5
+                dur = play(data, sr, self.cfg)
+                end = time.time() + dur + 0.5
                 while time.time() < end and not self._stop_now.is_set():
                     time.sleep(0.05)
                     try:

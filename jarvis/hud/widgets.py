@@ -12,7 +12,7 @@ from . import style as S
 from .base import HudWindow
 
 STATE_COLOR = {"idle": S.CYAN, "hotkey": S.CYAN, "listening": S.ICE, "thinking": S.ORANGE, "speaking": S.ICE,
-               "loading": S.CYAN, "error": S.RED}
+               "loading": S.CYAN, "error": S.RED, "paused": S.GRAY}
 
 
 class CoreWidget(HudWindow):
@@ -57,7 +57,7 @@ class CoreWidget(HudWindow):
         for i in range(3):
             p.drawArc(rect2, int((-base * 1.6 + i * 120) * 16), 80 * 16)
         # кольцо громкости микрофона
-        if st in ("listening", "idle", "hotkey", "thinking"):
+        if st in ("listening", "idle", "hotkey", "thinking") and hub.mic_level() > 0:
             rr = 64 + self._lvl * 10
             p.setPen(QPen(S.col((60 + 180 * self._lvl) * a, S.ICE), 1.5 + self._lvl * 4))
             p.drawEllipse(c, rr, rr)
@@ -124,9 +124,14 @@ class DialogWidget(HudWindow):
         a = self.alpha * f
         heard = self.hub.dialog_heard or ("…" if not self.edit else "Джарвис, сколько времени?")
         reply = self.hub.dialog_reply or ("" if not self.edit else "Сейчас 21 час 45 минут, сэр.")
+        hint = self.hub.dialog_raw and not reply and not self.edit
         S.panel(p, r, fill=95 * f, alpha=f)
         S.text(p, QRectF(16, 10, 50, 20), "ВЫ ›", px=11, bold=True, color=S.CYAN, alpha=220 * a)
         S.text(p, QRectF(64, 10, r.width() - 80, 20), heard, px=13, color=S.CYAN, alpha=230 * a)
+        if hint:
+            S.text(p, QRectF(16, 38, r.width() - 32, 20), "Не команда — начни со слова «Джарвис» или нажми горячую клавишу",
+                   px=12, color=S.CYAN, alpha=150 * a)
+            return
         S.text(p, QRectF(16, 36, 90, 20), "ДЖАРВИС ›", px=11, bold=True, color=S.ICE, alpha=240 * a)
         p.setFont(S.font(14))
         p.setPen(S.col(250 * a, S.ICE))

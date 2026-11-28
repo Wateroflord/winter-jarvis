@@ -73,6 +73,10 @@ def m(text):
     ("привет", "hello", {}),
     ("что ты умеешь", "who", {}),
     ("открой свои настройки", "settings", {}),
+    ("перестань слушать", "listen_off", {}),
+    ("не слушай", "listen_off", {}),
+    ("выключи микрофон", "listen_off", {}),
+    ("включи микрофон", "listen_on", {}),
 ])
 def test_match(text, name, args):
     got = m(text)

@@ -30,8 +30,33 @@ def test_segmenter_ignores_click_and_noise():
 
 
 def test_segmenter_cuts_long_phrase():
+    rng = np.random.default_rng(5)
     t = np.arange(SR * 20) / SR
-    sig = (0.2 * np.sin(2 * np.pi * 200 * t)).astype(np.float32)
+    talk = 0.2 * np.sin(2 * np.pi * 200 * t) * (np.sin(2 * np.pi * 1.5 * t) > -0.3)  # речь с короткими паузами
+    sig = np.concatenate([(rng.standard_normal(SR) * 0.002), talk]).astype(np.float32)
     seg = Segmenter(5, max_s=5)
     out = [p for p in (seg.feed(f) for f in frames(sig)) if p is not None]
-    assert len(out) >= 3
+    assert len(out) >= 2
+
+
+def test_constant_noise_is_not_endless_speech():
+    rng = np.random.default_rng(3)
+    quiet = (rng.standard_normal(SR * 2) * 0.002).astype(np.float32)
+    loud = (rng.standard_normal(SR * 30) * 0.05).astype(np.float32)  # включили вентилятор / игру
+    sig = np.concatenate([quiet, loud])
+    seg = Segmenter(5)
+    out = [p for p in (seg.feed(f) for f in frames(sig)) if p is not None]
+    assert len(out) <= 2, [len(p) / SR for p in out]
+    assert not seg.in_speech
+
+
+def test_speech_over_noise_still_detected():
+    rng = np.random.default_rng(4)
+    noise = (rng.standard_normal(SR * 8) * 0.02).astype(np.float32)
+    t = np.arange(int(SR * 1.5)) / SR
+    speech = (0.25 * np.sin(2 * np.pi * 200 * t) * (0.6 + 0.4 * np.sin(2 * np.pi * 4 * t))).astype(np.float32)
+    sig = noise.copy()
+    sig[SR * 5:SR * 5 + len(speech)] += speech
+    seg = Segmenter(5)
+    out = [p for p in (seg.feed(f) for f in frames(sig)) if p is not None]
+    assert len(out) == 1

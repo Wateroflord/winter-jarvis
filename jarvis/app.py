@@ -6,7 +6,7 @@ import time
 import traceback
 from datetime import datetime
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
@@ -32,14 +32,19 @@ def _excepthook(tp, val, tb):
     log.get().error("необработанная ошибка:\n%s", text)
 
 
-class App:
+class App(QObject):
+    """QObject — чтобы сигналы из фоновых потоков выполнялись в главном потоке (окна можно трогать только там)."""
+
     def __init__(self, argv):
-        self.qapp = QApplication.instance() or QApplication(argv)
+        qapp = QApplication.instance() or QApplication(argv)
+        super().__init__()
+        self.qapp = qapp
         self.qapp.setApplicationName("Jarvis")
         self.qapp.setApplicationDisplayName(APP_TITLE)
         self.qapp.setQuitOnLastWindowClosed(False)
         self.qapp.setWindowIcon(QIcon(str(resource("assets/icon/icon.png"))))
         self.settings_dlg = None
+        self.gui_threads = []
         self.server = None
         self.hotkeys = None
         self.tray = None
@@ -108,7 +113,7 @@ class App:
     def register_hotkeys(self):
         if self.hotkeys is not None:
             self.hotkeys.register({"listen": self.cfg.get("hotkey_listen"), "hud": self.cfg.get("hotkey_hud"),
-                                   "edit": self.cfg.get("hotkey_edit")})
+                                   "edit": self.cfg.get("hotkey_edit"), "mute": self.cfg.get("hotkey_mute")})
 
     def on_hotkey(self, name):
         if name == "listen":
@@ -117,6 +122,8 @@ class App:
             self.hud.toggle_visible()
         elif name == "edit":
             self.hud.toggle_edit()
+        elif name == "mute":
+            self.assistant.set_listening(not self.cfg.get("listening"))
 
     # --- окна -----------------------------------------------------------------------------------
     def show_settings(self, tab=None):
@@ -146,6 +153,9 @@ class App:
 
     # --- действия из ассистента -----------------------------------------------------------------
     def on_gui_action(self, kind, payload):
+        import threading
+        self.gui_threads.append(threading.current_thread() is threading.main_thread())
+        del self.gui_threads[:-5]
         if kind == "screenshot":
             self.screenshot(bool((payload or {}).get("silent")))
         elif kind == "hud":
@@ -154,6 +164,9 @@ class App:
             self.show_settings()
         elif kind == "notify" and self.tray:
             self.tray.notify(str(payload))
+        elif kind == "listening":
+            on, delay = payload
+            QTimer.singleShot(int(delay * 1000), lambda: self.assistant.set_listening(on, speak=False))
 
     def screenshot(self, silent=False):
         self.hud.set_hidden_for_screenshot(True)
@@ -281,6 +294,42 @@ def _smoke_finish(app, out):
             e2e = "модели не успели загрузиться"
     except Exception:  # noqa: BLE001
         ERRORS.append(traceback.format_exc())
+    gui_thread_ok = None
+    try:
+        # действие из фонового потока должно выполниться в главном (иначе окна падают)
+        import threading
+        seen = app.gui_threads
+        seen.clear()
+        th = threading.Thread(target=lambda: app.assistant.gui_action.emit("hud", {"action": "show"}))
+        th.start()
+        th.join()
+        for _ in range(20):
+            app.qapp.processEvents()
+            time.sleep(0.03)
+        gui_thread_ok = seen == [True]
+        if not gui_thread_ok:
+            ERRORS.append(f"действие из фонового потока выполнилось не в главном: {seen}")
+        # пауза прослушивания туда и обратно
+        app.assistant.set_listening(False, speak=False)
+        app.qapp.processEvents()
+        paused_state = app.assistant.state
+        app.assistant.set_listening(True, speak=False)
+        if paused_state != "paused":
+            ERRORS.append(f"после «Не слушать» состояние {paused_state}")
+        # окно настроек (вкладки «Основное» и «Микрофон»)
+        app.show_settings()
+        for _ in range(10):
+            app.qapp.processEvents()
+            time.sleep(0.03)
+        app.settings_dlg.grab().save(os.path.join(out, "settings_main.png"), "PNG")
+        app.settings_dlg.open_tab("Микрофон")
+        for _ in range(10):
+            app.qapp.processEvents()
+            time.sleep(0.03)
+        app.settings_dlg.grab().save(os.path.join(out, "settings_mic.png"), "PNG")
+        app.settings_dlg.close()
+    except Exception:  # noqa: BLE001
+        ERRORS.append(traceback.format_exc())
     try:
         app.hud.show_message("Джарвис, как там система?", app.sensors.describe())
         app.qapp.processEvents()
@@ -299,7 +348,7 @@ def _smoke_finish(app, out):
     rep = {"errors": ERRORS, "state": app.assistant.state, "detail": app.assistant.detail,
            "widgets_visible": [w for w, x in app.hud.widgets.items() if x.isVisible()],
            "mic_error": app.assistant.mic.error, "sensors": bool(app.sensors.snapshot),
-           "hotkeys_failed": app.hotkeys.failed if app.hotkeys else None, "hotkey_delivered": hotkey_ok, "voice_command": e2e,
+           "hotkeys_failed": app.hotkeys.failed if app.hotkeys else None, "hotkey_delivered": hotkey_ok, "voice_command": e2e, "gui_thread_ok": gui_thread_ok,
            "media_ok": app.media.ok, "media": app.media.info, "apps": len(app.assistant.apps.index.entries),
            "stt": [app.assistant.stt.loaded_name, app.assistant.stt.device], "tts": app.assistant.tts.voice_name}
     with open(os.path.join(out, "smoke.json"), "w", encoding="utf-8") as f:

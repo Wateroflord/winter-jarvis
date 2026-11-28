@@ -49,6 +49,18 @@ def run(argv):
     check("router", routes)
 
     check("hud", lambda: _hud(out))
+
+    def gpu_urls():
+        from jarvis.downloads import pypi_wheel_url
+        from jarvis.gpu_pack import PACKAGES
+        return [pypi_wheel_url(p, min_version=lo, below=hi)[2] for p, lo, hi in PACKAGES]
+    if "--no-models" not in argv:
+        check("gpu pack files", gpu_urls)
+
+    def audio_devices():
+        from jarvis.audio import devices
+        return {"in": [d["name"] for d in devices("in")], "out": [d["name"] for d in devices("out")]}
+    check("audio devices", audio_devices)
     if "--no-models" not in argv:
         check("tts+stt", lambda: _voice_roundtrip(out))
     rep["ok"] = all(c["ok"] for c in rep["checks"].values())

@@ -1,4 +1,5 @@
 """Значок в трее (возле часов Windows) с меню."""
+from PySide6.QtCore import Signal
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
@@ -7,6 +8,8 @@ from .theme import QSS
 
 
 class Tray(QSystemTrayIcon):
+    sync = Signal()
+
     def __init__(self, ctx):
         super().__init__(QIcon(str(resource("assets/icon/icon.png"))))
         self.ctx = ctx
@@ -21,9 +24,12 @@ class Tray(QSystemTrayIcon):
         self.a_edit.triggered.connect(ctx.hud.toggle_edit)
         self.a_settings = QAction("Настройки…")
         self.a_settings.triggered.connect(lambda: ctx.show_settings())
-        self.a_mute = QAction("Не слушать (пауза)")
+        self.a_mute = QAction(f"Не слушать (пауза)  ({cfg.get('hotkey_mute')})")
         self.a_mute.setCheckable(True)
-        self.a_mute.toggled.connect(lambda on: cfg.set("wake_enabled", not on))
+        self.a_mute.setChecked(not cfg.get("listening"))
+        self.a_mute.toggled.connect(lambda on: ctx.assistant.set_listening(not on) if bool(cfg.get("listening")) == on else None)
+        self.sync.connect(self._sync_mute)
+        cfg.on_change(lambda k, v: self.sync.emit() if k == "listening" else None)
         self.a_quit = QAction("Выход")
         self.a_quit.triggered.connect(ctx.quit)
         for a in (self.a_listen, self.a_hud, self.a_edit, self.a_settings):
@@ -36,7 +42,15 @@ class Tray(QSystemTrayIcon):
         self.setContextMenu(m)
         self.setToolTip("Джарвис")
         self.activated.connect(self._activated)
-        ctx.assistant.state_changed.connect(lambda st, text: self.setToolTip(f"Джарвис — {text}"))
+        ctx.assistant.state_changed.connect(self._on_state)
+
+    def _on_state(self, _st, text):
+        self.setToolTip(f"Джарвис — {text}")
+
+    def _sync_mute(self):
+        self.a_mute.blockSignals(True)
+        self.a_mute.setChecked(not self.ctx.cfg.get("listening"))
+        self.a_mute.blockSignals(False)
 
     def _activated(self, reason):
         if reason in (QSystemTrayIcon.ActivationReason.DoubleClick, QSystemTrayIcon.ActivationReason.Trigger):

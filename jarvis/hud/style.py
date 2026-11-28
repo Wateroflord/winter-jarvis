@@ -11,6 +11,7 @@ ICE = QColor(205, 244, 255)
 ORANGE = QColor(255, 176, 64)
 RED = QColor(255, 84, 84)
 GREEN = QColor(110, 255, 190)
+GRAY = QColor(130, 150, 165)
 BG = QColor(3, 16, 26)
 
 FAMILY = "Segoe UI"

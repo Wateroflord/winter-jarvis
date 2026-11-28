@@ -7,7 +7,7 @@ from datetime import datetime
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from . import log, router, skills, winapi
-from .audio import MicWorker, beep
+from .audio import MicWorker, beep, set_output_config
 from .llm import MONTHS, WEEKDAYS, Ollama
 from .router import yes_no
 from .stt import STT
@@ -22,12 +22,14 @@ STATE_TEXT = {
     "thinking": "Думаю…",
     "speaking": "Говорю…",
     "error": "Ошибка",
+    "paused": "Не слушаю (пауза)",
 }
 
 
 class Assistant(QObject):
     state_changed = Signal(str, str)   # состояние, подпись
-    heard = Signal(str)                # что сказал пользователь
+    heard = Signal(str)                # что сказал пользователь (команда)
+    heard_raw = Signal(str)            # всё, что распознал микрофон (даже без «Джарвис»)
     replied = Signal(str)              # что ответил Джарвис
     gui_action = Signal(str, object)   # действия, которые нужно сделать в окне (скриншот, HUD, настройки)
     timers_changed = Signal()
@@ -36,6 +38,7 @@ class Assistant(QObject):
     def __init__(self, cfg, sensors, media, chat):
         super().__init__()
         self.cfg = cfg
+        set_output_config(cfg)
         self.sensors = sensors
         self.media = media
         self.chat = chat
@@ -57,7 +60,12 @@ class Assistant(QObject):
         self.ready_tts = False
         self._llm_ok_at = 0.0
         self.last_heard = ""
+        self.last_raw = ""
         self.last_reply = ""
+        self.load_what, self.load_frac = "", 0.0
+        self.test_callback = None   # тест микрофона в настройках: следующая фраза уходит сюда
+        self.progress.connect(self._remember_progress)
+        cfg.on_change(self._on_cfg)
 
     # --- запуск ---------------------------------------------------------------------------------
     def start(self):
@@ -77,14 +85,18 @@ class Assistant(QObject):
         except Exception as e:  # noqa: BLE001
             log.get().error("tts load: %s", e)
             self.tts.error = str(e)
-        try:
-            self._set_state("loading", "Загружаю слух…")
-            self.stt.load(lambda d, t: self.progress.emit("Скачиваю распознавание речи", d / t if t else 0))
-            self.ready_stt = True
-        except Exception as e:  # noqa: BLE001
-            log.get().error("stt load: %s", e)
+        for attempt in range(1000):
+            try:
+                self._set_state("loading", "Загружаю слух…")
+                self.stt.load(lambda d, t: self.progress.emit("Скачиваю слух", d / t if t else 0))
+                self.ready_stt = True
+                break
+            except Exception as e:  # noqa: BLE001
+                log.get().error("stt load (попытка %d): %s", attempt + 1, e)
+                self._set_state("loading", "Нет связи — повторю через 30 с")
+                time.sleep(30)
+        if not self.ready_stt:
             self._set_state("error", "Нет распознавания речи")
-            self.progress.emit("", 1.0)
             return
         self.progress.emit("", 1.0)
         self._idle()
@@ -98,6 +110,18 @@ class Assistant(QObject):
         if self.cfg.get("llm_enabled") and self.llm.installed():
             threading.Thread(target=self.llm.start, name="ollama-start", daemon=True).start()
 
+    def _remember_progress(self, what, frac):
+        self.load_what, self.load_frac = what, frac
+
+    def _on_cfg(self, key, value):
+        if key == "listening" and self.ready_stt:
+            self._idle()
+
+    def loading_text(self) -> str:
+        if self.load_what and self.load_frac < 1:
+            return f"{self.load_what}: {int(self.load_frac * 100)}%"
+        return "загружаю распознавание речи"
+
     @property
     def addr(self):
         return self.cfg.get("address") or "сэр"
@@ -109,8 +133,12 @@ class Assistant(QObject):
         self.state_changed.emit(self.state, self.detail)
 
     def _idle(self):
-        if time.time() < self.await_until:
+        if not self.ready_stt:
+            self._set_state("loading", self.loading_text())
+        elif time.time() < self.await_until and self.mic.active():
             self._set_state("listening")
+        elif not self.cfg.get("listening"):
+            self._set_state("paused", f"Не слушаю · {self.cfg.get('hotkey_listen')} — сказать команду")
         else:
             self._set_state("idle" if self.cfg.get("wake_enabled") else "hotkey",
                             None if self.cfg.get("wake_enabled") else f"Жми {self.cfg.get('hotkey_listen')}")
@@ -152,9 +180,28 @@ class Assistant(QObject):
     def listen_now(self):
         """Горячая клавиша: следующая фраза — команда (без слова «Джарвис»)."""
         self.tts.stop_speaking()
+        if not self.ready_stt:
+            beep("error")
+            self.reply(f"Подождите, {self.addr}, я ещё не готов: {self.loading_text()}.", followup=False)
+            return
+        if not self.cfg.get("listening"):
+            self.mic.force_listen(10)  # микрофон выключен — включаем на одну команду
         self.await_until = time.time() + 8
         beep("start")
         self._set_state("listening")
+
+    def set_listening(self, on: bool, speak=True):
+        """Кнопка «Не слушать»: микрофон полностью закрывается."""
+        self.cfg.set("listening", bool(on))
+        if on:
+            beep("start")
+            if speak:
+                self.say_only("Снова слушаю.")
+        else:
+            self.await_until = 0
+            self.mic.force_until = 0
+            beep("off")
+        self._idle()
 
     def stop_speaking(self):
         self.tts.stop_speaking()
@@ -175,10 +222,18 @@ class Assistant(QObject):
             except Exception as e:  # noqa: BLE001
                 log.get().warning("stt: %s", e)
                 text = ""
+            cb = self.test_callback
+            if cb is not None:
+                self.test_callback = None
+                cb(text or "(ничего не разобрал)")
+                self._idle()
+                continue
             if not text:
                 if awaiting:
                     self._idle()
                 continue
+            self.last_raw = text
+            self.heard_raw.emit(text)
             try:
                 self._on_text(text, awaiting)
             except Exception as e:  # noqa: BLE001
@@ -357,6 +412,13 @@ class Assistant(QObject):
             act = args.get("action")
             self.reply({"edit": "Режим настройки. Перетаскивайте виджеты мышкой, колёсико меняет размер.",
                         "show": "Интерфейс включён.", "hide": "Скрываю интерфейс."}.get(act, "Готово."), followup=False)
+        elif n == "listen_off":
+            self.reply(f"Хорошо, {self.addr}, не слушаю. Чтобы включить — {self.cfg.get('hotkey_mute')} или кнопка в настройках.",
+                       followup=False)
+            self.gui_action.emit("listening", (False, 4.0))
+        elif n == "listen_on":
+            self.set_listening(True, speak=False)
+            self.reply("Слушаю.", followup=False)
         elif n == "settings":
             self.gui_action.emit("settings", None)
             self.reply("Открываю настройки.", followup=False)
@@ -443,6 +505,8 @@ class Assistant(QObject):
 
     def _check_timers(self):
         now = time.time()
+        if self.state == "listening" and now > self.await_until + 0.5 and not self.tts.speaking:
+            self._idle()  # никто ничего не сказал — перестаём показывать «Слушаю…»
         with self._tlock:
             done = [t for t in self.timers if t["end"] <= now]
             self.timers = [t for t in self.timers if t["end"] > now]

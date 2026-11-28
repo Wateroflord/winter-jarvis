@@ -11,7 +11,9 @@ from . import log
 from .downloads import download, pypi_wheel_url
 from .paths import IS_WINDOWS, gpu_dir
 
-PACKAGES = ["nvidia-cublas-cu12", "nvidia-cudnn-cu12", "nvidia-cuda-runtime-cu12"]
+# (пакет, минимальная версия, «ниже чем»): RTX 50xx (Blackwell) нужна CUDA 12.8+, CTranslate2 собран под CUDA 12 и cuDNN 9
+PACKAGES = [("nvidia-cublas-cu12", (12, 8), (13,)), ("nvidia-cudnn-cu12", (9,), (10,)),
+            ("nvidia-cuda-runtime-cu12", (12, 8), (13,))]
 _added = False
 
 
@@ -51,8 +53,10 @@ def install(progress=None, cancel=None):
     tmp = d / "_wheels"
     tmp.mkdir(exist_ok=True)
     plan = []
-    for pkg in PACKAGES:
-        url, size, fname = pypi_wheel_url(pkg)
+    if progress:
+        progress("Ищу файлы NVIDIA…", -1)
+    for pkg, lo, hi in PACKAGES:
+        url, size, fname = pypi_wheel_url(pkg, min_version=lo, below=hi)
         plan.append((pkg, url, size or 0, fname))
     total = sum(p[2] for p in plan) or 1
     base = 0

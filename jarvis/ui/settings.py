@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QGrou
                                QWidget)
 
 from .. import APP_TITLE, VERSION, gpu_pack, log, stt, tts, winapi
-from ..audio import list_inputs
+from ..audio import beep, default_name, list_inputs, list_outputs
 from ..llm import RECOMMENDED
 from ..paths import data_dir, exe_path
 from .theme import QSS
@@ -103,7 +103,7 @@ class SettingsDialog(QDialog):
 
     def __init__(self, app_ctx):
         super().__init__()
-        self.ui_call.connect(lambda fn: fn())
+        self.ui_call.connect(self._run_ui)
         self.ctx = app_ctx
         self.cfg = app_ctx.cfg
         self.a = app_ctx.assistant
@@ -113,7 +113,12 @@ class SettingsDialog(QDialog):
         v = QVBoxLayout(self)
         head = QLabel("Д Ж А Р В И С")
         head.setObjectName("h1")
+        self.listen_btn = QPushButton()
+        self.listen_btn.setMinimumHeight(38)
+        self.listen_btn.clicked.connect(lambda: self.a.set_listening(not self.cfg.get("listening")))
+        self.state_lbl = _label("", "muted", wrap=False)
         v.addLayout(_row(head, "stretch", _label(f"версия {VERSION}", "muted", wrap=False)))
+        v.addLayout(_row(self.listen_btn, self.state_lbl, "stretch"))
         self.tabs = QTabWidget()
         v.addWidget(self.tabs)
         self.tabs.addTab(self._scroll(self._tab_main()), "Основное")
@@ -129,6 +134,12 @@ class SettingsDialog(QDialog):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
         self._timer.start(250)
+
+    def _run_ui(self, fn):
+        fn()
+
+    def _on_heard_raw(self, t):
+        self.last_heard.setText(f"Последнее, что услышал: «{t}»")
 
     @staticmethod
     def _scroll(w):
@@ -169,8 +180,8 @@ class SettingsDialog(QDialog):
         auto.toggled.connect(self._autostart)
         f.addRow(auto)
         f.addRow(_label("<b>Горячие клавиши</b> (работают и в играх в оконном режиме без рамки):", "h2"))
-        for key, title in (("hotkey_listen", "Слушать команду"), ("hotkey_hud", "Показать / скрыть HUD"),
-                           ("hotkey_edit", "Настроить HUD")):
+        for key, title in (("hotkey_listen", "Сказать команду (без «Джарвис»)"), ("hotkey_mute", "Не слушать / слушать"),
+                           ("hotkey_hud", "Показать / скрыть HUD"), ("hotkey_edit", "Настроить HUD")):
             e = QLineEdit(self.cfg.get(key))
             e.setPlaceholderText("например Ctrl+Alt+J")
             e.editingFinished.connect(lambda k=key, ed=e: self._set_hotkey(k, ed.text()))
@@ -199,14 +210,18 @@ class SettingsDialog(QDialog):
     def _tab_mic(self):
         w = QWidget()
         f = QFormLayout(w)
-        dev = QComboBox()
-        dev.addItem("По умолчанию (как в Windows)", "")
-        for name in list_inputs():
-            dev.addItem(name, name)
-        i = dev.findData(self.cfg.get("mic_device") or "")
-        dev.setCurrentIndex(max(0, i))
-        dev.currentIndexChanged.connect(lambda _i: self.cfg.set("mic_device", dev.currentData()))
-        f.addRow("Микрофон", dev)
+        self.mic_box = QComboBox()
+        self.out_box = QComboBox()
+        self._fill_devices()
+        self.mic_box.currentIndexChanged.connect(lambda _i: self.cfg.set("mic_device", self.mic_box.currentData() or ""))
+        self.out_box.currentIndexChanged.connect(lambda _i: self.cfg.set("out_device", self.out_box.currentData() or ""))
+        f.addRow("Микрофон (вход)", self.mic_box)
+        f.addRow("Наушники / колонки (выход)", self.out_box)
+        refresh = QPushButton("Обновить список")
+        refresh.clicked.connect(self._fill_devices)
+        test_out = QPushButton("Проверить звук")
+        test_out.clicked.connect(lambda: (beep("start"), self.a.say_only("Проверка звука. Вы меня слышите?")))
+        f.addRow(_row(refresh, test_out, "stretch"))
         sens = QSlider(Qt.Orientation.Horizontal)
         sens.setRange(1, 10)
         sens.setValue(int(self.cfg.get("mic_sensitivity") or 5))
@@ -218,9 +233,59 @@ class SettingsDialog(QDialog):
         f.addRow("Уровень", self.level)
         self.mic_status = _label("", "muted")
         f.addRow(self.mic_status)
-        f.addRow(_label("Если Джарвис реагирует на шум игры — уменьши чувствительность. Если не слышит тебя — увеличь. "
-                        "Лучше всего работает с гарнитурой.", "muted"))
+        g = QGroupBox("Проверка распознавания")
+        gv = QVBoxLayout(g)
+        self.test_btn = QPushButton("Проверить: нажми и скажи любую фразу")
+        self.test_btn.clicked.connect(self._mic_test)
+        self.test_out = _label("", "h2")
+        self.last_heard = _label("Последнее, что услышал: —", "muted")
+        self.a.heard_raw.connect(self._on_heard_raw)
+        gv.addLayout(_row(self.test_btn, "stretch"))
+        gv.addWidget(self.test_out)
+        gv.addWidget(self.last_heard)
+        f.addRow(g)
+        f.addRow(_label("Полоска «Уровень» должна прыгать, когда говоришь. Если не прыгает — выбран не тот микрофон. "
+                        "Если Джарвис реагирует на шум игры — уменьши чувствительность, если не слышит тебя — увеличь.",
+                        "muted"))
         return w
+
+    def _fill_devices(self):
+        for box, kind, names, key in ((self.mic_box, "in", list_inputs(), "mic_device"),
+                                      (self.out_box, "out", list_outputs(), "out_device")):
+            box.blockSignals(True)
+            box.clear()
+            d = default_name(kind)
+            box.addItem(f"Как в Windows{f' ({d})' if d else ''}", "")
+            for n in names:
+                box.addItem(n, n)
+            cur = self.cfg.get(key) or ""
+            i = box.findData(cur)
+            if i < 0 and cur:
+                box.addItem(f"{cur} (не подключено)", cur)
+                i = box.count() - 1
+            box.setCurrentIndex(max(0, i))
+            box.blockSignals(False)
+
+    def _mic_test(self):
+        if not self.a.ready_stt:
+            self.test_out.setText(f"Ещё не готово: {self.a.loading_text()}. Подожди, пока скачается.")
+            return
+        if not self.cfg.get("listening"):
+            self.a.mic.force_listen(12)
+        self.test_btn.setEnabled(False)
+        self.test_out.setText("Говори…")
+        self.a.test_callback = lambda text: self.ui_call.emit(lambda: self._mic_test_done(text))
+        QTimer.singleShot(12000, self._mic_test_timeout)
+
+    def _mic_test_done(self, text):
+        self.test_btn.setEnabled(True)
+        self.test_out.setText(f"Распознано: «{text}»")
+
+    def _mic_test_timeout(self):
+        if self.a.test_callback is not None:
+            self.a.test_callback = None
+            self.test_btn.setEnabled(True)
+            self.test_out.setText("Ничего не услышал. Проверь микрофон и полоску «Уровень».")
 
     def _tab_stt(self):
         w = QWidget()
@@ -385,6 +450,10 @@ class SettingsDialog(QDialog):
         edit = QPushButton("Настроить расположение и виджеты…")
         edit.clicked.connect(lambda: (hud.set_edit(True), self.showMinimized()))
         f.addRow(edit)
+        allh = QCheckBox("Показывать всё, что слышу (даже фразы без «Джарвис»)")
+        allh.setChecked(bool(self.cfg.get("show_all_heard")))
+        allh.toggled.connect(lambda on: self.cfg.set("show_all_heard", on))
+        f.addRow(allh)
         anim = QCheckBox("Анимации")
         anim.setChecked(bool(self.cfg.get("hud_animations")))
         anim.toggled.connect(lambda on: self.cfg.set("hud_animations", on))
@@ -425,10 +494,22 @@ class SettingsDialog(QDialog):
         if not self.isVisible():
             return
         a = self.a
+        on = bool(self.cfg.get("listening"))
+        self.listen_btn.setText("🎙  Слушаю — нажми, чтобы выключить" if on else "⏸  Не слушаю — нажми, чтобы включить")
+        self.listen_btn.setObjectName("primary" if on else "")
+        self.listen_btn.style().unpolish(self.listen_btn)
+        self.listen_btn.style().polish(self.listen_btn)
+        self.state_lbl.setText(a.detail)
         self.level.setValue(int(a.mic.level * 100))
-        self.mic_status.setText(a.mic.error or (f"Слушаю: {a.mic.device_name}" if a.mic.device_name else "Открываю микрофон…"))
+        if not a.mic.is_open:
+            self.mic_status.setText(a.mic.error or "Микрофон выключен (пауза)")
+        else:
+            self.mic_status.setText(f"Слушаю: {a.mic.device_name}")
         dev = {"cuda": "видеокарте", "cpu": "процессоре"}.get(a.stt.device, "—")
-        self.stt_status.setText(f"Сейчас: модель {a.stt.loaded_name or '—'} на {dev}" + (f" · {a.stt.error}" if a.stt.error else ""))
+        if not a.ready_stt:
+            self.stt_status.setText(f"Ещё не готово: {a.loading_text()}")
+        else:
+            self.stt_status.setText(f"Сейчас: модель {a.stt.loaded_name or '—'} на {dev}" + (f" · {a.stt.error}" if a.stt.error else ""))
         if gpu_pack.installed():
             self.gpu_status.setText("✓ Пакет для видеокарты установлен")
         else:

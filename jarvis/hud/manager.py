@@ -120,14 +120,16 @@ class HudManager(QObject):
         self.state, self.state_text = "loading", "Загрузка…"
         self.load_what, self.load_frac = "", 0.0
         self.dialog_heard, self.dialog_reply, self.dialog_at = "", "", 0.0
+        self.dialog_raw = False
         self.widgets = {cls.wid: cls(self) for cls in W.ALL}
         self.panel = EditPanel(self)
         if assistant is not None:
             assistant.state_changed.connect(self._on_state)
             assistant.heard.connect(self._on_heard)
+            assistant.heard_raw.connect(self._on_raw)
             assistant.replied.connect(self._on_reply)
             assistant.progress.connect(self._on_progress)
-            assistant.timers_changed.connect(lambda: self.widgets["timers"].update())
+            assistant.timers_changed.connect(self._on_timers)
         self._anim = QTimer(self)
         self._anim.timeout.connect(self._animate)
         self._anim.start(33)
@@ -163,17 +165,24 @@ class HudManager(QObject):
     def _on_state(self, st, text):
         self.state, self.state_text = st, text
 
+    def _on_raw(self, text):
+        if self.cfg.get("show_all_heard"):
+            self.dialog_heard, self.dialog_reply, self.dialog_at, self.dialog_raw = text, "", time.time(), True
+
     def _on_heard(self, text):
-        self.dialog_heard, self.dialog_reply, self.dialog_at = text, "", time.time()
+        self.dialog_heard, self.dialog_reply, self.dialog_at, self.dialog_raw = text, "", time.time(), False
 
     def _on_reply(self, text):
-        self.dialog_reply, self.dialog_at = text, time.time()
+        self.dialog_reply, self.dialog_at, self.dialog_raw = text, time.time(), False
+
+    def _on_timers(self):
+        self.widgets["timers"].update()
 
     def _on_progress(self, what, frac):
         self.load_what, self.load_frac = what, frac
 
     def show_message(self, heard, reply):
-        self.dialog_heard, self.dialog_reply, self.dialog_at = heard, reply, time.time()
+        self.dialog_heard, self.dialog_reply, self.dialog_at, self.dialog_raw = heard, reply, time.time(), False
 
     # --- таймеры перерисовки --------------------------------------------------------------------
     def _animate(self):

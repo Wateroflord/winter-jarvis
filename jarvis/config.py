@@ -14,9 +14,12 @@ DEFAULTS = {
     "followup_seconds": 6,            # после ответа ещё N секунд можно говорить без «Джарвис»
     "autostart": True,
     "first_run_done": False,
-    # Микрофон
+    # Микрофон и звук
+    "listening": True,                # False — кнопка «Не слушать»: микрофон закрыт
     "mic_device": "",                 # пусто — микрофон по умолчанию
+    "out_device": "",                 # пусто — наушники/колонки по умолчанию
     "mic_sensitivity": 5,             # 1..10
+    "show_all_heard": True,           # показывать в HUD всё, что услышал (даже без «Джарвис»)
     # Распознавание речи
     "stt_model": "small",             # small / medium / large-v3-turbo
     "stt_device": "auto",             # auto / cpu / cuda
@@ -40,6 +43,7 @@ DEFAULTS = {
     "hotkey_listen": "Ctrl+Alt+J",
     "hotkey_edit": "Ctrl+Alt+H",
     "hotkey_hud": "Ctrl+Alt+K",
+    "hotkey_mute": "Ctrl+Alt+M",
 }
 
 

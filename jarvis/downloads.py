@@ -21,7 +21,8 @@ def download(url: str, dest: Path, progress=None, cancel=None, expected_size: in
     if dest.exists() and (expected_size is None or dest.stat().st_size == expected_size):
         return dest
     part = dest.with_name(dest.name + ".part")
-    for attempt in range(6):
+    tries = 25
+    for attempt in range(tries):
         have = part.stat().st_size if part.exists() else 0
         headers = dict(UA)
         if have:
@@ -56,9 +57,9 @@ def download(url: str, dest: Path, progress=None, cancel=None, expected_size: in
             raise
         except Exception as e:  # noqa: BLE001
             log.get().warning("download %s (try %d): %s", url, attempt + 1, e)
-            if attempt == 5:
+            if attempt == tries - 1:
                 raise
-            time.sleep(2 + attempt * 2)
+            time.sleep(min(15, 2 + attempt * 2))
     os.replace(part, dest)
     return dest
 
@@ -101,12 +102,28 @@ def hf_snapshot(repo: str, dest: Path, progress=None, cancel=None, only=None):
     return Path(dest)
 
 
-def pypi_wheel_url(package: str, platform_tag: str = "win_amd64", version: str | None = None):
-    """Ссылка на колесо (wheel) пакета с PyPI под Windows x64."""
-    url = f"https://pypi.org/pypi/{package}/json" if not version else f"https://pypi.org/pypi/{package}/{version}/json"
-    r = requests.get(url, headers=UA, timeout=30)
+def _ver(v: str):
+    parts = []
+    for x in v.split("."):
+        if not x.isdigit():
+            return None  # пропускаем предварительные версии (rc, dev, post…)
+        parts.append(int(x))
+    return tuple(parts)
+
+
+def pypi_wheel_url(package: str, platform_tag: str = "win_amd64", min_version=None, below=None):
+    """Самая свежая версия пакета с PyPI, у которой есть сборка под Windows x64.
+
+    min_version / below — кортежи, например (12, 8) и (13,). Возвращает (url, размер, имя файла).
+    """
+    r = requests.get(f"https://pypi.org/pypi/{package}/json", headers=UA, timeout=30)
     r.raise_for_status()
-    for f in r.json().get("urls", []):
-        if f.get("packagetype") == "bdist_wheel" and platform_tag in f.get("filename", ""):
-            return f["url"], f.get("size"), f["filename"]
+    rel = r.json().get("releases", {})
+    for v in sorted((v for v in rel if _ver(v)), key=_ver, reverse=True):
+        t = _ver(v)
+        if (min_version and t < tuple(min_version)) or (below and t >= tuple(below)):
+            continue
+        for f in rel[v]:
+            if f.get("packagetype") == "bdist_wheel" and platform_tag in f.get("filename", "") and not f.get("yanked"):
+                return f["url"], f.get("size"), f["filename"]
     raise RuntimeError(f"нет сборки {package} для {platform_tag}")
