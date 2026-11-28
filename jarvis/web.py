@@ -11,6 +11,15 @@ from . import log
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
                     "Chrome/131.0 Safari/537.36", "Accept-Language": "ru,uk;q=0.9,en;q=0.8"}
 
+# Википедия требует «честный» User-Agent с контактом, иначе отвечает 429.
+WIKI_UA = {"User-Agent": "WinterJarvis/1.0 (https://github.com/Wateroflord/winter-jarvis; voice assistant)",
+           "Accept-Language": "ru,uk;q=0.9,en;q=0.8"}
+
+
+def _ua_for(url: str):
+    return WIKI_UA if "wikipedia.org" in url or "wikimedia.org" in url else UA
+
+
 WMO = {
     0: "ясно", 1: "в основном ясно", 2: "переменная облачность", 3: "пасмурно", 45: "туман", 48: "изморозь и туман",
     51: "лёгкая морось", 53: "морось", 55: "сильная морось", 56: "ледяная морось", 57: "сильная ледяная морось",
@@ -109,8 +118,19 @@ def parse_ddg_lite(text: str):
     return out
 
 
+def parse_bing(text: str):
+    out = []
+    for b in re.findall(r'<li class="b_algo"(.*?)</li>', text, re.S):
+        a = re.search(r'<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', b, re.S)
+        if not a:
+            continue
+        sn = re.search(r"<p[^>]*>(.*?)</p>", b, re.S) or re.search(r'class="b_lineclamp\d?[^"]*"[^>]*>(.*?)</', b, re.S)
+        out.append({"title": _clean(a.group(2)), "url": htmllib.unescape(a.group(1)), "snippet": _clean(sn.group(1)) if sn else ""})
+    return out
+
+
 def _wiki(query: str, lang="ru"):
-    r = requests.get(f"https://{lang}.wikipedia.org/w/api.php", headers=UA, timeout=10, params={
+    r = requests.get(f"https://{lang}.wikipedia.org/w/api.php", headers=WIKI_UA, timeout=10, params={
         "action": "query", "list": "search", "srsearch": query, "format": "json", "srlimit": 3, "utf8": 1})
     r.raise_for_status()
     out = []
@@ -121,24 +141,29 @@ def _wiki(query: str, lang="ru"):
 
 
 def search(query: str, n: int = 5):
-    """[{title, url, snippet}] — сначала DuckDuckGo, если он не ответил — Википедия."""
-    res = []
-    try:
-        r = requests.post("https://html.duckduckgo.com/html/", data={"q": query, "kl": "ru-ru"}, headers=UA, timeout=10)
-        if r.ok:
-            res = parse_ddg_html(r.text)
-        if not res:
-            r = requests.get("https://lite.duckduckgo.com/lite/", params={"q": query, "kl": "ru-ru"}, headers=UA, timeout=10)
-            if r.ok:
-                res = parse_ddg_lite(r.text)
-    except Exception as e:  # noqa: BLE001
-        log.get().info("ddg: %s", e)
-    if not res:
+    """[{title, url, snippet}]: DuckDuckGo → Bing → Википедия (что первым ответит)."""
+    tries = [
+        ("ddg", lambda: requests.post("https://html.duckduckgo.com/html/", data={"q": query, "kl": "ru-ru"}, headers=UA, timeout=10),
+         parse_ddg_html),
+        ("ddg-lite", lambda: requests.get("https://lite.duckduckgo.com/lite/", params={"q": query, "kl": "ru-ru"}, headers=UA,
+                                          timeout=10), parse_ddg_lite),
+        ("bing", lambda: requests.get("https://www.bing.com/search", params={"q": query, "setlang": "ru", "cc": "PL"},
+                                      headers=UA, timeout=10), parse_bing),
+    ]
+    for name, get, parse in tries:
         try:
-            res = _wiki(query)
+            r = get()
+            res = parse(r.text) if r.ok else []
+            log.get().info("поиск %s: HTTP %s, результатов %d", name, r.status_code, len(res))
+            if res:
+                return res[:n]
         except Exception as e:  # noqa: BLE001
-            log.get().info("wiki: %s", e)
-    return res[:n]
+            log.get().info("поиск %s: %s", name, e.__class__.__name__)
+    try:
+        return _wiki(query)[:n]
+    except Exception as e:  # noqa: BLE001
+        log.get().info("wiki: %s", e)
+    return []
 
 
 def search_text(query: str) -> str:
@@ -154,7 +179,7 @@ def search_text(query: str) -> str:
 
 def read_page(url: str, limit: int = 3500) -> str:
     """Текст веб-страницы без разметки (для ответа на вопрос по найденной ссылке)."""
-    r = requests.get(url, headers=UA, timeout=12)
+    r = requests.get(url, headers=_ua_for(url), timeout=12)
     r.raise_for_status()
     t = r.text
     t = re.sub(r"(?is)<(script|style|noscript|svg|header|footer|nav|form)[^>]*>.*?</\1>", " ", t)

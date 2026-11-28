@@ -35,3 +35,13 @@ def test_weather_text(monkeypatch):
     monkeypatch.setattr(web.requests, "get", fake_get)
     t = web.weather("Кракове")
     assert t == "Краков: сейчас −2°, ощущается как −6°, небольшой снег, ветер 4 м/с. Завтра от −5° до +1°, пасмурно, осадки 10%.".replace("−", "-")
+
+
+BING = """<ol id="b_results"><li class="b_algo" data-id=""><div class="b_tpcn"></div><h2 class=""><a href="https://larian.com/news" h="ID=SERP">Larian <strong>News</strong></a></h2>
+<div class="b_caption"><p class="b_lineclamp2">Патч 8 для <strong>Baldur's Gate 3</strong> вышел.</p></div></li>
+<li class="b_ad"><h2><a href="https://ad.example">Ad</a></h2></li></ol>"""
+
+
+def test_parse_bing():
+    res = web.parse_bing(BING)
+    assert res == [{"title": "Larian News", "url": "https://larian.com/news", "snippet": "Патч 8 для Baldur's Gate 3 вышел."}]
