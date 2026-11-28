@@ -209,6 +209,10 @@ class MicWorker(threading.Thread):
         self.error = ""
         self.device_name = ""
         self.is_open = False
+        self.opened_at = 0.0
+        self.peak = 0.0            # самый громкий кадр с момента открытия
+        self.silent = False        # микрофон присылает полную тишину (выключен?)
+        self._stat_peak, self._stat_phrases, self._stat_t = 0.0, 0, 0.0
         self._restart = threading.Event()
         self._frames: queue.Queue = queue.Queue(maxsize=200)
         cfg.on_change(self._on_cfg)
@@ -288,6 +292,8 @@ class MicWorker(threading.Thread):
                 continue
             self._restart.clear()
             self.seg.reset()
+            self.opened_at = self._stat_t = time.time()
+            self.peak, self.silent, self._stat_peak, self._stat_phrases = 0.0, False, 0.0, 0
             while not self._frames.empty():
                 self._frames.get_nowait()
             carry = np.zeros(0, dtype=np.float32)
@@ -310,6 +316,7 @@ class MicWorker(threading.Thread):
                             continue
                         phrase = self.seg.feed(frame)
                         self.level = self.seg.level
+                        self._stats(frame, phrase)
                         if phrase is not None:
                             try:
                                 self.phrases.put_nowait(phrase)
@@ -332,8 +339,79 @@ class MicWorker(threading.Thread):
                 self.is_open = False
                 self.level = 0.0
 
+    def _stats(self, frame, phrase):
+        pk = float(np.max(np.abs(frame))) if len(frame) else 0.0
+        self.peak = max(self.peak, pk)
+        self._stat_peak = max(self._stat_peak, pk)
+        if phrase is not None:
+            self._stat_phrases += 1
+        now = time.time()
+        if not self.silent and now - self.opened_at > 20 and self.peak < 1e-5:
+            self.silent = True
+            self.error = f"Микрофон «{self.device_name}» присылает полную тишину — он выключен (кнопка на микрофоне или в Windows)?"
+            log.get().warning(self.error)
+        elif self.silent and pk >= 1e-5:
+            self.silent = False
+            self.error = ""
+            log.get().info("микрофон ожил: звук пошёл")
+        if now - self._stat_t >= 300:  # раз в 5 минут — сводка для журнала (без звука и текста)
+            log.get().info("mic stats 5 мин: пик %.4f, шум %.4f, порог %.4f, фраз %d", self._stat_peak, self.seg.noise,
+                           self.seg.threshold, self._stat_phrases)
+            self._stat_peak, self._stat_phrases, self._stat_t = 0.0, 0, now
+
     def stop(self):
         self.running = False
+
+
+def scan_inputs(seconds: float = 5.0, progress=None):
+    """Слушает все микрофоны сразу и возвращает [(название, громкость 0..1)] — самый громкий первым.
+
+    Нужно говорить во время проверки: так находим микрофон, который тебя слышит.
+    """
+    import sounddevice as sd
+    devs = devices("in")
+    streams, peaks = [], {}
+    for d in devs:
+        name = d["name"]
+        try:
+            idx, need = resolve("in", name)
+            info = sd.query_devices(idx)
+            rate = need or int(info["default_samplerate"])
+            peaks[name] = 0.0
+
+            def cb(indata, frames, t, status, _n=name):  # noqa: ARG001
+                r = float(np.sqrt(np.mean(np.square(indata[:, 0], dtype=np.float64))))
+                if r > peaks[_n]:
+                    peaks[_n] = r
+
+            st = sd.InputStream(samplerate=rate, channels=1, dtype="float32", device=idx, callback=cb)
+            st.start()
+            streams.append(st)
+        except Exception as e:  # noqa: BLE001
+            log.get().info("scan: %s не открылся: %s", name, e)
+    t0 = time.time()
+    while time.time() - t0 < seconds:
+        if progress:
+            progress((time.time() - t0) / seconds)
+        time.sleep(0.1)
+    for st in streams:
+        try:
+            st.stop()
+            st.close()
+        except Exception:  # noqa: BLE001
+            pass
+    res = sorted(((n, min(1.0, p * 8)) for n, p in peaks.items()), key=lambda x: -x[1])
+    log.get().info("scan: %s", [(n, round(p, 3)) for n, p in res])
+    return res
+
+
+def normalize_phrase(x: np.ndarray, target: float = 0.6, max_gain: float = 20.0) -> np.ndarray:
+    """Тихую фразу делаем громче (Whisper лучше слышит), громкую не трогаем."""
+    pk = float(np.max(np.abs(x))) if len(x) else 0.0
+    if pk <= 1e-6:
+        return x
+    g = min(max_gain, target / pk)
+    return (x * g).astype(np.float32) if g > 1.05 else x
 
 
 _CFG = None

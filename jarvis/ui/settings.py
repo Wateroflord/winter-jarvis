@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QGrou
                                QWidget)
 
 from .. import APP_TITLE, VERSION, gpu_pack, log, stt, tts, winapi
-from ..audio import beep, default_name, list_inputs, list_outputs
+from ..audio import beep, default_name, list_inputs, list_outputs, scan_inputs
 from ..llm import RECOMMENDED
 from ..paths import data_dir, exe_path
 from .theme import QSS
@@ -219,9 +219,14 @@ class SettingsDialog(QDialog):
         f.addRow("Наушники / колонки (выход)", self.out_box)
         refresh = QPushButton("Обновить список")
         refresh.clicked.connect(self._fill_devices)
+        self.find_btn = QPushButton("Найти мой микрофон")
+        self.find_btn.setToolTip("Нажми и говори 5 секунд — Джарвис выберет микрофон, который тебя слышит лучше всех")
+        self.find_btn.clicked.connect(self._find_mic)
+        self.find_out = _label("", "muted")
         test_out = QPushButton("Проверить звук")
         test_out.clicked.connect(lambda: (beep("start"), self.a.say_only("Проверка звука. Вы меня слышите?")))
-        f.addRow(_row(refresh, test_out, "stretch"))
+        f.addRow(_row(refresh, test_out, self.find_btn, "stretch"))
+        f.addRow(self.find_out)
         sens = QSlider(Qt.Orientation.Horizontal)
         sens.setRange(1, 10)
         sens.setValue(int(self.cfg.get("mic_sensitivity") or 5))
@@ -265,6 +270,37 @@ class SettingsDialog(QDialog):
                 i = box.count() - 1
             box.setCurrentIndex(max(0, i))
             box.blockSignals(False)
+
+    def _find_mic(self):
+        self.find_btn.setEnabled(False)
+        self.find_out.setText("Говори что-нибудь 5 секунд… (например: «раз, два, три, Джарвис»)")
+
+        def work():
+            try:
+                res = scan_inputs(5.0)
+            except Exception as e:  # noqa: BLE001
+                res, err = [], str(e)
+            else:
+                err = ""
+            self.ui_call.emit(lambda: self._find_mic_done(res, err))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _find_mic_done(self, res, err):
+        self.find_btn.setEnabled(True)
+        if err or not res:
+            self.find_out.setText(f"Не получилось проверить микрофоны: {err or 'нет микрофонов'}")
+            return
+        lines = [f"{'█' * max(1, int(p * 20))}{'░' * (20 - max(1, int(p * 20)))}  {n}" for n, p in res[:5]]
+        best, p = res[0]
+        if p < 0.08:
+            self.find_out.setText("Ни один микрофон тебя почти не услышал. Проверь кнопку выключения на микрофоне "
+                                  "и громкость микрофона в Windows.\n" + "\n".join(lines))
+            return
+        i = self.mic_box.findData(best)
+        if i >= 0:
+            self.mic_box.setCurrentIndex(i)
+        self.find_out.setText(f"✓ Выбран: {best}\n" + "\n".join(lines))
 
     def _mic_test(self):
         if not self.a.ready_stt:
@@ -503,6 +539,8 @@ class SettingsDialog(QDialog):
         self.level.setValue(int(a.mic.level * 100))
         if not a.mic.is_open:
             self.mic_status.setText(a.mic.error or "Микрофон выключен (пауза)")
+        elif a.mic.silent:
+            self.mic_status.setText("⚠ " + a.mic.error)
         else:
             self.mic_status.setText(f"Слушаю: {a.mic.device_name}")
         dev = {"cuda": "видеокарте", "cpu": "процессоре"}.get(a.stt.device, "—")

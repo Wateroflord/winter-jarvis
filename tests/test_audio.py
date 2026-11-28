@@ -60,3 +60,14 @@ def test_speech_over_noise_still_detected():
     seg = Segmenter(5)
     out = [p for p in (seg.feed(f) for f in frames(sig)) if p is not None]
     assert len(out) == 1
+
+
+def test_normalize_phrase():
+    from jarvis.audio import normalize_phrase
+    quiet = (np.sin(np.arange(16000) / 10) * 0.01).astype(np.float32)
+    out = normalize_phrase(quiet)
+    assert 0.15 < np.max(np.abs(out)) <= 0.61
+    loud = (np.sin(np.arange(16000) / 10) * 0.8).astype(np.float32)
+    assert np.array_equal(normalize_phrase(loud), loud)
+    zero = np.zeros(100, dtype=np.float32)
+    assert np.array_equal(normalize_phrase(zero), zero)

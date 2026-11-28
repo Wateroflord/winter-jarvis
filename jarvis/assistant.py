@@ -7,7 +7,7 @@ from datetime import datetime
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from . import log, router, skills, winapi
-from .audio import MicWorker, beep, set_output_config
+from .audio import MicWorker, beep, normalize_phrase, set_output_config
 from .llm import MONTHS, WEEKDAYS, Ollama
 from .router import yes_no
 from .stt import STT
@@ -139,6 +139,8 @@ class Assistant(QObject):
             self._set_state("listening")
         elif not self.cfg.get("listening"):
             self._set_state("paused", f"Не слушаю · {self.cfg.get('hotkey_listen')} — сказать команду")
+        elif self.mic.silent:
+            self._set_state("error", "Микрофон молчит — он выключен?")
         else:
             self._set_state("idle" if self.cfg.get("wake_enabled") else "hotkey",
                             None if self.cfg.get("wake_enabled") else f"Жми {self.cfg.get('hotkey_listen')}")
@@ -217,7 +219,7 @@ class Assistant(QObject):
                 self._set_state("thinking", "Распознаю…")
             try:
                 t = time.time()
-                text = self.stt.transcribe(phrase)
+                text = self.stt.transcribe(normalize_phrase(phrase))
                 took = time.time() - t
             except Exception as e:  # noqa: BLE001
                 log.get().warning("stt: %s", e)
@@ -511,6 +513,8 @@ class Assistant(QObject):
     def _check_timers(self):
         now = time.time()
         if self.state == "listening" and now > self.await_until + 0.5 and not self.tts.speaking:
+            self._idle()
+        elif self.ready_stt and (self.mic.silent != (self.state == "error")) and self.state in ("idle", "error"):
             self._idle()  # никто ничего не сказал — перестаём показывать «Слушаю…»
         with self._tlock:
             done = [t for t in self.timers if t["end"] <= now]
