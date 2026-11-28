@@ -44,9 +44,9 @@ class STT:
         self.error = ""
         self.lock = threading.Lock()
 
-    def load(self, progress=None):
-        """Загружает модель (скачивает при первом запуске)."""
-        name = self.cfg.get("stt_model")
+    def load(self, progress=None, name=None):
+        """Загружает модель (скачивает при первом запуске). name — загрузить именно эту, а не из настроек."""
+        name = name or self.cfg.get("stt_model")
         if name not in MODELS:
             name = "small"
         if not is_downloaded(name):

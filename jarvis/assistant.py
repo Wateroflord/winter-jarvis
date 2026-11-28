@@ -10,6 +10,7 @@ from . import log, router, skills, winapi
 from .audio import MicWorker, beep, normalize_phrase, set_output_config
 from .llm import MONTHS, WEEKDAYS, Ollama
 from .router import yes_no
+from . import stt as stt_mod
 from .stt import STT
 from .text import parse_duration, plural, say_duration, split_wake
 from .tts import TTS
@@ -85,7 +86,22 @@ class Assistant(QObject):
         except Exception as e:  # noqa: BLE001
             log.get().error("tts load: %s", e)
             self.tts.error = str(e)
+        want = self.cfg.get("stt_model")
+        fallback = None
+        if not stt_mod.is_downloaded(want):
+            fallback = next((m for m in ("small", "medium", "large-v3-turbo") if m != want and stt_mod.is_downloaded(m)), None)
+        if fallback:
+            # Нужная модель ещё не скачана — пока работаем на уже скачанной, нужную качаем в фоне.
+            try:
+                self._set_state("loading", "Загружаю слух…")
+                self.stt.load(name=fallback)
+                self.ready_stt = True
+                threading.Thread(target=self._upgrade_stt, args=(want,), name="stt-upgrade", daemon=True).start()
+            except Exception as e:  # noqa: BLE001
+                log.get().warning("stt fallback %s: %s", fallback, e)
         for attempt in range(1000):
+            if self.ready_stt:
+                break
             try:
                 self._set_state("loading", "Загружаю слух…")
                 self.stt.load(lambda d, t: self.progress.emit("Скачиваю слух", d / t if t else 0))
@@ -109,6 +125,17 @@ class Assistant(QObject):
             self.say_only(random.choice(["Системы запущены.", f"С возвращением, {self.addr}.", "Джарвис на связи."]))
         if self.cfg.get("llm_enabled") and self.llm.installed():
             threading.Thread(target=self.llm.start, name="ollama-start", daemon=True).start()
+
+    def _upgrade_stt(self, name):
+        for attempt in range(100):
+            try:
+                stt_mod.download(name)
+                self.stt.load(name=name)
+                log.get().info("распознавание переключено на %s", name)
+                return
+            except Exception as e:  # noqa: BLE001
+                log.get().warning("stt upgrade %s (попытка %d): %s", name, attempt + 1, e)
+                time.sleep(60)
 
     def _remember_progress(self, what, frac):
         self.load_what, self.load_frac = what, frac

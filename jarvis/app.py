@@ -102,6 +102,8 @@ class App(QObject):
                 winapi.set_autostart(bool(self.cfg.get("autostart")), f'"{sys.executable}" --autostart')
             except Exception as e:  # noqa: BLE001
                 log.get().warning("autostart: %s", e)
+        if (self.cfg.get("llm_pull_wanted") or self.cfg.get("llm_enabled")) and "--smoke" not in sys.argv:
+            QTimer.singleShot(20000, self._resume_brain)
         if show_welcome and not self.cfg.get("welcome_shown"):
             self.cfg.set("welcome_shown", True)
             QTimer.singleShot(1500, self.show_welcome)
@@ -164,6 +166,8 @@ class App(QObject):
             self.show_settings()
         elif kind == "notify" and self.tray:
             self.tray.notify(str(payload))
+        elif kind == "resume_brain":
+            self.job("llm_pull").start()
         elif kind == "listening":
             on, delay = payload
             QTimer.singleShot(int(delay * 1000), lambda: self.assistant.set_listening(on, speak=False))
@@ -192,7 +196,22 @@ class App(QObject):
     def job(self, name):
         return self.jobs.get(name, getattr(self, f"_job_{name}"))
 
+    def _resume_brain(self):
+        """Загрузку мозга прервали (обновление, перезагрузка ПК) — продолжаем сами."""
+        def check():
+            llm = self.assistant.llm
+            if llm.installed() and llm.start(wait=30) and not llm.has_model():
+                log.get().info("продолжаю загрузку мозга %s", self.cfg.get("llm_model"))
+                return True
+            if llm.has_model():
+                self.cfg.set("llm_pull_wanted", False)
+            return False
+
+        import threading
+        threading.Thread(target=lambda: check() and self.assistant.gui_action.emit("resume_brain", None), daemon=True).start()
+
     def _job_ollama_install(self, progress, cancel):
+        self.cfg.set("llm_pull_wanted", True)
         llm = self.assistant.llm
         if not llm.installed():
             llm.install(progress, cancel)
@@ -202,6 +221,7 @@ class App(QObject):
         if not llm.has_model(model):
             llm.pull(model, lambda st, fr: progress(f"Скачиваю {model}: {st}", fr), cancel)
         self.assistant._llm_ok_at = 0
+        self.cfg.set("llm_pull_wanted", False)
         self.assistant.say_only("Мозг установлен. Теперь я могу разговаривать.")
         return f"Мозг готов: {model}"
 
@@ -209,8 +229,12 @@ class App(QObject):
         llm = self.assistant.llm
         if not llm.start(wait=30):
             raise RuntimeError("Ollama не запущена — сначала установи её")
+        self.cfg.set("llm_pull_wanted", True)
         model = self.cfg.get("llm_model")
         llm.pull(model, lambda st, fr: progress(f"{model}: {st}", fr), cancel)
+        self.cfg.set("llm_pull_wanted", False)
+        self.assistant._llm_ok_at = 0
+        self.assistant.say_only("Мозг скачан. Теперь я могу разговаривать.")
         return f"Модель {model} скачана"
 
     def _job_gpu_pack(self, progress, cancel):
