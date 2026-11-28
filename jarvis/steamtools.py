@@ -88,23 +88,47 @@ def installed_names() -> dict:
     return out
 
 
+def _get(d: dict, key: str):
+    return next((v for k, v in d.items() if k.lower() == key.lower()), None)
+
+
 def playtimes(account: str) -> dict:
     """appid → (минуты, последний запуск unix) из localconfig.vdf этого аккаунта."""
     root = _steam_root()
     path = os.path.join(root or "", "userdata", account, "config", "localconfig.vdf")
     try:
         d = parse_vdf(open(path, encoding="utf-8", errors="replace").read())
-    except OSError:
+    except OSError as e:
+        log.get().info("steam: нет %s (%s)", path, e)
         return {}
     apps = _ci(d, "UserLocalConfigStore", "Software", "Valve", "Steam", "apps")
     out = {}
-    for aid, a in apps.items():
-        if isinstance(a, dict) and a.get("Playtime"):
-            try:
-                out[aid] = (int(a.get("Playtime") or 0), int(a.get("LastPlayed") or 0))
-            except ValueError:
-                continue
+    for aid, a in (apps.items() if isinstance(apps, dict) else []):
+        if not isinstance(a, dict):
+            continue
+        m = _get(a, "Playtime") or _get(a, "Playtime2wks")
+        if not m:
+            continue
+        try:
+            out[aid] = (int(m), int(_get(a, "LastPlayed") or 0))
+        except ValueError:
+            continue
+    log.get().info("steam: аккаунт %s — %d игр со временем (apps: %d)", account, len(out), len(apps) if isinstance(apps, dict) else -1)
     return out
+
+
+def best_account():
+    """(аккаунт, имя, playtimes): последний вошедший, а если у него пусто — тот, где больше всего наиграно."""
+    best = None
+    for acc, who in accounts():
+        pt = playtimes(acc)
+        if pt and best is None:
+            best = (acc, who, pt)
+            break
+    if best is None:
+        accs = accounts()
+        return (accs[0][0], accs[0][1], {}) if accs else None
+    return best
 
 
 def _hours(m):
@@ -113,13 +137,13 @@ def _hours(m):
 
 
 def playtime_text(game: str = "") -> str:
-    accs = accounts()
-    if not accs:
+    b = best_account()
+    if not b:
         return "не нашёл Steam на этом ПК"
-    acc, who = accs[0]
-    pt = playtimes(acc)
+    acc, who, pt = b
     if not pt:
-        return "Steam не хранит время игры локально для этого аккаунта (зайди в Steam хотя бы раз)"
+        return ("в файлах Steam на этом ПК нет времени игры — открой Steam и зайди в аккаунт, "
+                "время подтянется после первого запуска любой игры")
     names = installed_names()
     rows = [(names.get(a, f"игра {a}"), m, last) for a, (m, last) in pt.items() if m > 0]
     if game.strip():

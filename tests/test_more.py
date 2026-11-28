@@ -136,3 +136,12 @@ def test_parse_screen_and_changed():
     assert not changed(a, b)
     assert changed(a, a + 40)
     assert changed(None, a)
+
+
+def test_steam_best_account_skips_empty(monkeypatch):
+    from jarvis import steamtools
+    monkeypatch.setattr(steamtools, "accounts", lambda: [("1", "Old"), ("2", "Main")])
+    monkeypatch.setattr(steamtools, "playtimes", lambda a: {} if a == "1" else {"570": (600, 0)})
+    monkeypatch.setattr(steamtools, "installed_names", lambda: {"570": "Dota 2"})
+    assert steamtools.best_account()[0] == "2"
+    assert steamtools.playtime_text("дота 2").startswith("Dota 2: 10 ч")

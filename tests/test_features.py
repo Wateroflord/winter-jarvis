@@ -1,10 +1,13 @@
 """Брифинг, Unity/Roblox, Winter Chat, игровой режим — разбор данных без сети и без Windows."""
+import time
+from email.utils import formatdate
+
 from jarvis import devtools, news, router, winapi, winterchat
 
 RSS = """<rss><channel><item><title>Nvidia board replaces CEO Jensen Huang - Reuters</title>
-<link>https://news.google.com/x</link><pubDate>Fri, 27 Nov 2026 10:00:00 GMT</pubDate>
+<link>https://news.google.com/x</link><pubDate>%s</pubDate>
 <source url="https://www.reuters.com">Reuters</source></item>
-<item><title><![CDATA[Polska: nowy rząd &amp; budżet]]></title><pubDate>bad</pubDate></item></channel></rss>"""
+<item><title><![CDATA[Polska: nowy rząd &amp; budżet]]></title><pubDate>bad</pubDate></item></channel></rss>""" % formatdate(time.time() - 3600, usegmt=True)
 
 
 def test_parse_rss():

@@ -148,12 +148,36 @@ def _size(path: str, deadline: float) -> int:
     return total
 
 
+def fixed_drives() -> list:
+    """Локальные диски (C:\\, E:\\ …), без флешек, сетевых и CD."""
+    if os.name != "nt":
+        return []
+    try:
+        import ctypes
+        mask = ctypes.windll.kernel32.GetLogicalDrives()
+        out = []
+        for i in range(26):
+            if mask >> i & 1:
+                d = f"{chr(65 + i)}:\\"
+                if ctypes.windll.kernel32.GetDriveTypeW(d) == 3:  # DRIVE_FIXED
+                    out.append(d)
+        return out
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def disk_usage(path: str = "", budget_s: float = 12.0) -> str:
     """Свободное место и самые большие папки внутри path (по умолчанию — папка пользователя)."""
     base = path or str(Path.home())
     drive = os.path.splitdrive(base)[0] + os.sep if os.name == "nt" else "/"
-    du = shutil.disk_usage(drive)
-    head = f"Диск {drive}: свободно {du.free / 2**30:.0f} ГБ из {du.total / 2**30:.0f} ГБ."
+    parts = []
+    for d in ([drive] if path else fixed_drives() or [drive]):
+        try:
+            du = shutil.disk_usage(d)
+            parts.append(f"Диск {d}: свободно {du.free / 2**30:.0f} ГБ из {du.total / 2**30:.0f} ГБ.")
+        except OSError:
+            continue
+    head = " ".join(parts) or f"Диск {drive}: не смог прочитать."
     try:
         dirs = [e.path for e in os.scandir(base) if e.is_dir(follow_symlinks=False)]
     except OSError:
