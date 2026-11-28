@@ -34,7 +34,12 @@ TOOL_NAMES = {
     "news": "читаю новости", "look_at_screen": "смотрю на экран", "say_translation": "произношу перевод",
     "listen_foreign": "слушаю собеседника", "dev_projects": "смотрю проекты", "open_unity_project": "открываю Unity",
     "unity_build": "собираю билд", "open_roblox_place": "открываю Roblox Studio", "dev_errors": "читаю лог ошибок",
-    "translate": "перевожу",
+    "translate": "перевожу", "create_scenario": "сохраняю сценарий", "delete_scenario": "удаляю сценарий",
+    "list_scenarios": "сценарии", "run_scenario": "запускаю сценарий", "steam_playtime": "смотрю Steam",
+    "steam_wishlist_sales": "скидки Steam", "steam_downloads": "загрузки Steam", "find_files": "ищу файл",
+    "open_file": "открываю файл", "sort_downloads": "смотрю Загрузки", "sort_downloads_confirm": "раскладываю Загрузки",
+    "undo_sort": "возвращаю файлы", "disk_usage": "смотрю диск", "translate_screen": "перевожу экран",
+    "live_translate": "перевод в реальном времени",
 }
 
 

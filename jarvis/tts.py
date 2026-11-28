@@ -55,6 +55,7 @@ class TTS(threading.Thread):
         self.voice = None
         self.voice_name = ""
         self.foreign = {}  # язык → загруженный голос переводчика
+        self.silero = None  # процесс голоса Silero (если выбран в настройках)
         self.on_start = on_start
         self.on_end = on_end
         self.speaking = False
@@ -92,6 +93,14 @@ class TTS(threading.Thread):
         """Текст → (int16 numpy, частота). lang — язык переводчика (pl, en, uk, de), иначе русский голос."""
         if lang and lang in FOREIGN:
             return self._synth_with(self.foreign_voice(lang), text)
+        if self.cfg.get("tts_engine") == "silero":
+            from . import silero
+            if silero.installed():
+                if self.silero is None:
+                    self.silero = silero.SileroVoice()
+                audio, sr = self.silero.synth(text, self.cfg.get("silero_speaker") or "aidar")
+                if audio is not None and len(audio):
+                    return audio, sr
         with self._lock:
             v = self.voice
         return self._synth_with(v, text)

@@ -25,7 +25,7 @@ RECOMMENDED = [
 
 _TURNS = itertools.count(1)  # номер реплики пользователя: подтверждение «да» должно прийти в следующей реплике
 
-NUM_CTX = 8192  # одинаковый для голоса и чата: иначе Ollama перезагружает модель при каждом переключении
+NUM_CTX = 16384  # одинаковый для голоса и чата (иначе Ollama перезагружает модель); у qwen3.5 кэш маленький — 16k влезает
 
 WEEKDAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
 MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября",
@@ -57,6 +57,7 @@ BASE = """Ты — Джарвис, ИИ-помощник на компьютер
 Брифинг («доброе утро»): вызови morning_briefing и коротко расскажи погоду и 2–3 самые громкие новости по-русски.
 Переводчик: переводи сам; если перевод нужно произнести — вызови say_translation.
 Сообщения в Winter Chat отправляй только когда пользователь явно просит.
+Свои сценарии («создай сценарий/режим …: открой …, включи …») — create_scenario; шаги по порядку.
 {memory}"""
 
 VOICE_RULES = """Сейчас ты отвечаешь ГОЛОСОМ: 1–3 коротких предложения, без списков, markdown, эмодзи, ссылок и кода.
@@ -127,7 +128,59 @@ TOOLS = [
         {"engine": {"type": "string", "enum": ["unity", "roblox"]}}, ["engine"]),
 ]
 
+_STEP = {"type": "object", "properties": {
+    "do": {"type": "string", "enum": ["open", "close", "url", "folder", "volume", "media", "say", "wait", "type", "command"]},
+    "arg": {"type": "string", "description": "что открыть / громкость / play|pause|next / секунды / текст / команда"}},
+    "required": ["do"]}
+TOOLS += [
+    _fn("create_scenario", "Создать или изменить свой сценарий пользователя: фраза-запуск → несколько действий по очереди",
+        {"name": _S, "phrases": {"type": "array", "items": _S, "description": "фразы для запуска"},
+         "steps": {"type": "array", "items": _STEP}}, ["name", "steps"]),
+    _fn("delete_scenario", "Удалить сценарий", {"name": _S}, ["name"]),
+    _fn("list_scenarios", "Список сценариев пользователя"),
+    _fn("run_scenario", "Запустить сценарий по названию", {"name": _S}, ["name"]),
+    _fn("steam_playtime", "Сколько часов наиграно в Steam: в конкретной игре или топ игр", {"game": _S}),
+    _fn("steam_wishlist_sales", "Какие игры из списка желаемого Steam сейчас со скидкой (цены в злотых)"),
+    _fn("steam_downloads", "Открыть загрузки Steam (обновления игр)"),
+    _fn("find_files", "Найти файл или папку по названию на Рабочем столе, в Документах, Загрузках и т.п.",
+        {"query": _S}, ["query"]),
+    _fn("open_file", "Открыть найденный файл (или папку, где он лежит: folder=true)",
+        {"path": _S, "folder": {"type": "boolean"}}, ["path"]),
+    _fn("sort_downloads", "Разобрать папку Загрузки по подпапкам (Изображения, Видео, Архивы…). Сначала только план"),
+    _fn("sort_downloads_confirm", "Выполнить разбор Загрузок — только после «да» пользователя на план"),
+    _fn("undo_sort", "Вернуть файлы Загрузок как было до разбора"),
+    _fn("disk_usage", "Сколько свободно на диске и какие папки занимают больше всего места", {"path": _S}),
+    _fn("translate_screen", "Перевести на русский текст, который сейчас на экране (игра, сайт)"),
+    _fn("live_translate", "Включить или выключить перевод в реальном времени (окно HUD)",
+        {"on": {"type": "boolean"}, "source": {"type": "string", "enum": ["mic", "pc", "screen"]}}, ["on"]),
+]
+
 INTERNET_TOOLS = ("internet_search", "read_webpage", "weather", "morning_briefing", "news")
+TOOL_FEATURE = {
+    "look_at_screen": "vision", "translate_screen": "vision",
+    "say_translation": "translate", "listen_foreign": "translate", "live_translate": "translate",
+    "morning_briefing": "news", "news": "news",
+    "read_winter_chat": "winterchat", "send_winter_chat": "winterchat",
+    "dev_projects": "dev", "open_unity_project": "dev", "unity_build": "dev", "open_roblox_place": "dev", "dev_errors": "dev",
+    "steam_playtime": "steam", "steam_wishlist_sales": "steam", "steam_downloads": "steam",
+    "find_files": "files", "open_file": "files", "sort_downloads": "files", "sort_downloads_confirm": "files",
+    "undo_sort": "files", "disk_usage": "files",
+    "create_scenario": "scenarios", "delete_scenario": "scenarios", "list_scenarios": "scenarios", "run_scenario": "scenarios",
+}
+
+
+def tools_for(cfg) -> list:
+    """Инструменты только включённых возможностей — меньше текста для модели, быстрее ответ."""
+    out = []
+    for t in TOOLS:
+        n = t["function"]["name"]
+        if n in INTERNET_TOOLS and not cfg.get("llm_internet", True):
+            continue
+        f = TOOL_FEATURE.get(n)
+        if f and not cfg.get("f_" + f, True):
+            continue
+        out.append(t)
+    return out
 
 
 def now_text():
@@ -274,14 +327,14 @@ class Ollama:
     def vision_model(self) -> str:
         return (self.cfg.get("vision_model") or "").strip() or self.cfg.get("llm_model")
 
-    def see(self, png_b64: str, question: str) -> str:
+    def see(self, png_b64: str, question: str, max_tokens: int = 600) -> str:
         """Ответ модели по скриншоту (картинка уходит только в локальную Ollama)."""
         model = self.vision_model()
         if "vision" not in self.capabilities(model):
             return (f"модель {model} не умеет смотреть на картинки — в настройках («Мозг» → «Зрение») "
                     "нужна модель с поддержкой изображений")
         body = {"model": model, "stream": False, "keep_alive": self.cfg.get("llm_keep_alive") or "10m",
-                "options": {"temperature": 0.2, "num_ctx": NUM_CTX, "num_predict": 600},
+                "options": {"temperature": 0.2, "num_ctx": NUM_CTX, "num_predict": max_tokens},
                 "messages": [{"role": "system", "content": "Ты смотришь на скриншот экрана пользователя. Отвечай по-русски, "
                               "кратко и по делу. Если на экране ошибка — перепиши её ключевую строку и объясни причину "
                               "и как исправить."},
@@ -313,8 +366,7 @@ class Ollama:
             log.get().info("warm up: %s", e)
 
     def _body(self, msgs, think=True, mode="voice"):
-        tools = TOOLS if self.cfg.get("llm_internet", True) else [t for t in TOOLS if t["function"]["name"] not in
-                                                                   INTERNET_TOOLS]
+        tools = tools_for(self.cfg)
         b = {"model": self.cfg.get("llm_model"), "messages": msgs, "tools": tools, "stream": True,
              "keep_alive": self.cfg.get("llm_keep_alive") or "10m",
              "options": {"temperature": 0.7, "num_ctx": NUM_CTX, "num_predict": 1500 if mode == "chat" else 400}}

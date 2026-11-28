@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QGrid
                                QLineEdit, QListWidget, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSlider,
                                QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
-from .. import APP_TITLE, VERSION, gpu_pack, log, stt, tts, web, winapi
+from .. import APP_TITLE, VERSION, gpu_pack, log, silero, stt, tts, web, winapi
 from ..audio import beep, default_name, list_inputs, list_outputs, scan_inputs
 from ..llm import PERSONAS, RECOMMENDED
 from ..paths import data_dir, exe_path
@@ -38,6 +38,9 @@ COMMANDS = """<b>Скажи «Джарвис» и команду</b> (или н�
 • Джарвис, <i>что у меня на экране</i> · <i>что за ошибка на экране</i><br>
 • Джарвис, <i>открой проект FalseMemory</i> · <i>собери билд</i> · <i>что за ошибка в Unity / в Роблоксе</i> · <i>открой мою игру в Роблоксе</i><br>
 • Джарвис, <i>напиши Кириллу, что буду через час</i> (Winter Chat, переспросит перед отправкой)<br>
+• Джарвис, <i>включи перевод</i> (экрана / звука / речи) · <i>включи переозвучку</i> · <i>переведи, что на экране</i> · <b>Ctrl+Alt+T</b><br>
+• Джарвис, <i>создай сценарий «отдых»: открой Steam и Discord, громкость 40</i> — потом просто <i>отдых</i><br>
+• Джарвис, <i>сколько я наиграл в BG3</i> · <i>что со скидкой в желаемом</i> · <i>найди файл резюме</i> · <i>разбери загрузки</i> · <i>что занимает место</i><br>
 • Любой вопрос — ответит «мозг», при необходимости поищет в интернете: <i>Джарвис, когда выходит GTA 6?</i><br>
 • <i>Стоп</i> — замолчать. Можно говорить по-русски, по-украински и на суржике."""
 
@@ -139,6 +142,8 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(self._tab_memory(), "Память")
         self.tabs.addTab(self._scroll(self._tab_voice()), "Голос")
         self.tabs.addTab(self._scroll(self._tab_hud()), "HUD")
+        self.tabs.addTab(self._scroll(self._tab_features()), "Возможности")
+        self.tabs.addTab(self._tab_scenarios(), "Сценарии")
         self.tabs.addTab(self._scroll(self._tab_about()), "Команды")
         close = QPushButton("Закрыть")
         close.clicked.connect(self.close)
@@ -204,6 +209,7 @@ class SettingsDialog(QDialog):
         for key, title in (("hotkey_listen", "Сказать команду (без «Джарвис»)"), ("hotkey_mute", "Не слушать / слушать"),
                            ("hotkey_chat", "Чат с Джарвисом"), ("hotkey_ptt", "Держать — говорить в чат"),
                            ("hotkey_dictate", "Держать — диктовка в любое окно"),
+                           ("hotkey_live", "Перевод в реальном времени"),
                            ("hotkey_hud", "Показать / скрыть HUD"), ("hotkey_edit", "Настроить HUD")):
             e = QLineEdit(self.cfg.get(key))
             e.setPlaceholderText("например Ctrl+Alt+J")
@@ -619,7 +625,23 @@ class SettingsDialog(QDialog):
             voice.addItem(t, k)
         voice.setCurrentIndex(max(0, voice.findData(self.cfg.get("tts_voice"))))
         voice.currentIndexChanged.connect(lambda _i: (self.cfg.set("tts_voice", voice.currentData()), self.ctx.job("tts_reload").start()))
-        f.addRow("Голос", voice)
+        eng = QComboBox()
+        eng.addItem("Piper — быстрый, лёгкий", "piper")
+        eng.addItem("Silero — живее (ставится отдельно)", "silero")
+        eng.setCurrentIndex(max(0, eng.findData(self.cfg.get("tts_engine") or "piper")))
+        eng.currentIndexChanged.connect(lambda _i: self.cfg.set("tts_engine", eng.currentData()))
+        f.addRow("Движок голоса", eng)
+        f.addRow("Голос Piper", voice)
+        sp = QComboBox()
+        for k, t in silero.SPEAKERS.items():
+            sp.addItem(t, k)
+        sp.setCurrentIndex(max(0, sp.findData(self.cfg.get("silero_speaker") or "aidar")))
+        sp.currentIndexChanged.connect(lambda _i: self.cfg.set("silero_speaker", sp.currentData()))
+        f.addRow("Голос Silero", sp)
+        f.addRow(JobRow(self.ctx.job("silero"), "Установить Silero (~250 МБ)" if not silero.installed()
+                        else "Переустановить Silero"))
+        f.addRow(_label("Silero звучит естественнее Piper, работает на процессоре. Лицензия моделей Silero — только "
+                        "для личного некоммерческого использования.", "muted"))
         speed = QSlider(Qt.Orientation.Horizontal)
         speed.setRange(70, 150)
         speed.setValue(int(float(self.cfg.get("tts_speed") or 1.0) * 100))
@@ -696,6 +718,179 @@ class SettingsDialog(QDialog):
                         "без прав администратора. Запусти бесплатный <a href='https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases'>"
                         "LibreHardwareMonitor</a> и включи в нём Options → Remote Web Server — Джарвис возьмёт температуру оттуда.",
                         "muted"))
+        return w
+
+    def _tab_features(self):
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.addWidget(_label("Выключенная возможность не держит фоновых задач, не занимает горячую клавишу и не попадает в "
+                           "подсказки мозгу — Джарвис отвечает быстрее и меньше грузит ПК.", "muted"))
+        f = QFormLayout()
+        items = [
+            ("wake_enabled", "Слово «Джарвис» (микрофон слушает всё время)", True),
+            ("llm_enabled", "Мозг — нейросеть (больше всего видеопамяти)", True),
+            ("llm_internet", "Интернет: погода и поиск", True),
+            ("f_news", "Брифинг «доброе утро» и новости", True),
+            ("f_vision", "Зрение: «что на экране», перевод текста с экрана", True),
+            ("f_translate", "Переводчик голосом и перевод в реальном времени", True),
+            ("game_mode", "Игровой режим HUD (проверка окна раз в 2 с)", True),
+            ("f_dictate", "Диктовка в любое окно (держи Ctrl+Alt+D)", True),
+            ("f_winterchat", "Winter Chat: следить за сообщениями и писать друзьям", True),
+            ("f_dev", "Unity и Roblox", True),
+            ("f_steam", "Steam: часы, скидки, загрузки", True),
+            ("f_files", "Файлы: поиск, разбор Загрузок, место на диске", True),
+            ("f_scenarios", "Свои сценарии", True),
+        ]
+        for key, title, dflt in items:
+            cb = QCheckBox(title)
+            cb.setChecked(bool(self.cfg.get(key, dflt)))
+            cb.toggled.connect(lambda on, key=key: self.cfg.set(key, on))
+            f.addRow(cb)
+        v.addLayout(f)
+        g = QGroupBox("Перевод в реальном времени")
+        gv = QVBoxLayout(g)
+        gv.addWidget(_label("Отдельное окно поверх всего: речь вокруг, звук ПК (видео, игры, Discord) или текст на экране "
+                            "→ по-русски. Можно включить переозвучку русским голосом. Пока окно закрыто — ничего не "
+                            "работает. Горячая клавиша: Ctrl+Alt+T.", "muted"))
+        lb = QPushButton("Открыть / закрыть окно перевода")
+        lb.clicked.connect(lambda: self.ctx.set_live(not (self.ctx._live is not None and self.ctx._live.isVisible())))
+        gv.addLayout(_row(lb, "stretch"))
+        v.addWidget(g)
+        g2 = QGroupBox("Управление ПК с телефона (через Winter Chat)")
+        gv2 = QVBoxLayout(g2)
+        gv2.addWidget(_label("Джарвис заведёт в Winter Chat личную группу «Джарвис», где участник только ты. Пиши туда с "
+                             "телефона: «открой Steam», «скинь скриншот», «что на экране?», «выключи компьютер через 10 "
+                             "минут» — Джарвис выполнит и ответит. Команды принимаются только от твоего аккаунта. "
+                             "Работает, пока ПК и сервер Winter Chat включены.", "muted"))
+        rc = QCheckBox("Включить управление с телефона")
+        rc.setChecked(bool(self.cfg.get("f_remote")))
+        rc.toggled.connect(lambda on: self.cfg.set("f_remote", on))
+        self.remote_lbl = _label("", "muted")
+        gv2.addWidget(rc)
+        gv2.addWidget(self.remote_lbl)
+        v.addWidget(g2)
+        v.addStretch(1)
+        t = QTimer(w)
+        t.timeout.connect(lambda: self.remote_lbl.setText("Состояние: " + (getattr(self.ctx, "remote", None).status
+                                                                            if getattr(self.ctx, "remote", None) else "—")))
+        t.start(1500)
+        return w
+
+    def _tab_scenarios(self):
+        from ..scenarios import STEP_TYPES, clean
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.addWidget(_label("Свой сценарий: фраза → несколько действий по очереди. Скажи «Джарвис, режим работы» — и он "
+                           "откроет всё сразу. Можно создать и голосом: «Джарвис, создай сценарий „отдых“: открой Steam "
+                           "и Discord, громкость 40».", "muted"))
+        top = QHBoxLayout()
+        self.sc_list = QListWidget()
+        self.sc_list.setMaximumWidth(200)
+        top.addWidget(self.sc_list)
+        ed = QVBoxLayout()
+        ff = QFormLayout()
+        self.sc_name = QLineEdit()
+        self.sc_name.setPlaceholderText("Режим работы")
+        self.sc_phr = QLineEdit()
+        self.sc_phr.setPlaceholderText("другие фразы через запятую: работаем, рабочий режим")
+        ff.addRow("Название", self.sc_name)
+        ff.addRow("Ещё фразы", self.sc_phr)
+        ed.addLayout(ff)
+        self.sc_steps = QVBoxLayout()
+        stepbox = QWidget()
+        stepbox.setLayout(self.sc_steps)
+        ed.addWidget(stepbox)
+        addb = QPushButton("+ шаг")
+        save = QPushButton("Сохранить")
+        test = QPushButton("Запустить")
+        dele = QPushButton("Удалить")
+        new = QPushButton("Новый")
+        ed.addLayout(_row(addb, "stretch", new, test, save, dele))
+        ed.addStretch(1)
+        top.addLayout(ed, 1)
+        v.addLayout(top, 1)
+        self._sc_rows = []
+
+        def add_step(do="open", arg=""):
+            row = QHBoxLayout()
+            cb = QComboBox()
+            for k, t in STEP_TYPES.items():
+                cb.addItem(t, k)
+            cb.setCurrentIndex(max(0, cb.findData(do)))
+            le = QLineEdit(arg)
+            rm = QPushButton("✕")
+            rm.setFixedWidth(28)
+            holder = QWidget()
+            holder.setLayout(row)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.addWidget(cb, 2)
+            row.addWidget(le, 3)
+            row.addWidget(rm)
+            item = (holder, cb, le)
+            self._sc_rows.append(item)
+            rm.clicked.connect(lambda: (self._sc_rows.remove(item), holder.deleteLater()))
+            self.sc_steps.addWidget(holder)
+
+        def load(i):
+            for holder, _cb, _le in self._sc_rows:
+                holder.deleteLater()
+            self._sc_rows.clear()
+            scs = self.cfg.get("scenarios") or []
+            if 0 <= i < len(scs):
+                sc = scs[i]
+                self.sc_name.setText(sc["name"])
+                self.sc_phr.setText(", ".join(p for p in sc.get("phrases", []) if p != sc["name"]))
+                for st in sc["steps"]:
+                    add_step(st["do"], st["arg"])
+            else:
+                self.sc_name.clear()
+                self.sc_phr.clear()
+                add_step()
+
+        def refill(select=None):
+            self.sc_list.blockSignals(True)
+            self.sc_list.clear()
+            for sc in self.cfg.get("scenarios") or []:
+                self.sc_list.addItem(sc["name"])
+            self.sc_list.blockSignals(False)
+            if select is not None:
+                self.sc_list.setCurrentRow(select)
+            load(self.sc_list.currentRow())
+
+        def current():
+            return clean({"name": self.sc_name.text(), "phrases": self.sc_phr.text(),
+                          "steps": [{"do": cb.currentData(), "arg": le.text()} for _h, cb, le in self._sc_rows]})
+
+        def do_save():
+            sc = current()
+            if not sc:
+                self.sc_name.setPlaceholderText("Нужно название и хотя бы один шаг")
+                return
+            scs = [x for i, x in enumerate(self.cfg.get("scenarios") or []) if i != self.sc_list.currentRow()]
+            scs = [x for x in scs if x["name"].lower() != sc["name"].lower()] + [sc]
+            self.cfg.set("scenarios", scs)
+            refill(len(scs) - 1)
+
+        def do_delete():
+            i = self.sc_list.currentRow()
+            scs = list(self.cfg.get("scenarios") or [])
+            if 0 <= i < len(scs):
+                scs.pop(i)
+                self.cfg.set("scenarios", scs)
+            refill(min(i, len(scs) - 1) if scs else None)
+
+        def do_test():
+            sc = current()
+            if sc:
+                self.a.run_scenario(sc)
+
+        self.sc_list.currentRowChanged.connect(load)
+        addb.clicked.connect(lambda: add_step())
+        save.clicked.connect(do_save)
+        dele.clicked.connect(do_delete)
+        test.clicked.connect(do_test)
+        new.clicked.connect(lambda: (self.sc_list.setCurrentRow(-1), load(-1)))
+        refill(0 if self.cfg.get("scenarios") else None)
         return w
 
     def _tab_about(self):

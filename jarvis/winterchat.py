@@ -70,8 +70,9 @@ def format_items(res: dict, muted=frozenset()):
 
 
 class WinterChat(threading.Thread):
-    def __init__(self):
+    def __init__(self, cfg=None):
         super().__init__(name="winterchat", daemon=True)
+        self.cfg = cfg
         self.status = "нет входа"
         self.messages = []        # последние сообщения (новые сверху)
         self.new_count = 0        # новых с момента «прочитал вслух»
@@ -101,6 +102,11 @@ class WinterChat(threading.Thread):
     def run(self):
         last = None
         while self.running:
+            if self.cfg is not None and not self.cfg.get("f_winterchat", True):
+                self.status = "выключено в настройках"
+                self.messages, self.new_count = [], 0
+                time.sleep(30)
+                continue
             try:
                 self.poll_once()
             except Exception as e:  # noqa: BLE001

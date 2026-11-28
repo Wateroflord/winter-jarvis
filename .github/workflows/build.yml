@@ -75,7 +75,7 @@ jobs:
           pyinstaller main.py --name Jarvis --noconfirm --windowed --icon assets/icon/icon.ico `
             --add-data "assets;assets" `
             --collect-all faster_whisper --collect-all ctranslate2 --collect-all piper --collect-all onnxruntime `
-            --collect-all winrt --collect-all pycaw --collect-submodules comtypes --hidden-import pynvml `
+            --collect-all winrt --collect-all pycaw --collect-all soundcard --collect-submodules comtypes --hidden-import pynvml `
             --collect-submodules jarvis `
             --exclude-module tkinter --exclude-module matplotlib --exclude-module IPython --exclude-module comtypes.test --exclude-module piper.train 2>&1 | Tee-Object pyinstaller.txt | Select-Object -Last 30
           if (-not (Test-Path dist/Jarvis/Jarvis.exe)) { echo "::error title=pyinstaller::нет Jarvis.exe"; exit 1 }

@@ -1,14 +1,16 @@
 """Джарвис целиком: слушает → понимает → делает → отвечает голосом. Состояния показывает HUD."""
 import base64
+import os
 import random
 import re
 import threading
 import time
 from datetime import datetime
+from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from . import devtools, log, news, router, skills, web, winapi, winterchat
+from . import devtools, filetools, log, news, router, scenarios, skills, steamtools, web, winapi, winterchat
 from .audio import MicWorker, beep, normalize_phrase, set_output_config
 from .llm import MONTHS, WEEKDAYS, Ollama
 from .memory import Memory
@@ -18,7 +20,10 @@ from .stt import STT
 from .text import parse_duration, plural, say_duration, split_wake
 from .tts import FOREIGN, TTS, is_downloaded
 
-LANGS = {"pl": "польский", "en": "английский", "uk": "украинский", "de": "немецкий"}
+LANGS = {"pl": "польский", "en": "английский", "uk": "украинский", "de": "немецкий", "ru": "русский"}
+# какие интенты от каких возможностей зависят (выключенная возможность — команда не выполняется)
+INTENT_FEATURE = {"briefing": "news", "translate": "translate", "listen_foreign": "translate", "chat": "winterchat",
+                  "live": "translate", "translate_screen": "vision"}
 TRANSLATE_PROMPT = ("Ты профессиональный переводчик. Переведи текст пользователя на {lang} язык — естественно, как сказал бы "
                     "носитель в обычной жизни (магазин, работа, разговор). Ответь ТОЛЬКО переводом, без кавычек, "
                     "транскрипции и пояснений.")
@@ -66,6 +71,10 @@ class Assistant(QObject):
         self.next_lang = ""         # переводчик: следующую фразу слушаем на этом языке
         self.foreign_until = 0.0
         self.pending_send = None    # Winter Chat: {"to", "name", "text", "until", "turn"} — ждём «да»
+        self.pending_sort = None    # разбор Загрузок: (папка, план, до какого времени ждём «да», номер реплики)
+        self.live_mic = None        # живой перевод речи вокруг: сюда идут фразы на чужом языке
+        self.live = None            # LiveTranslator (создаёт окно перевода)
+        self.remote_llm = Ollama(cfg, memory=self.memory)   # команды с телефона (своя история)
         self.apps = skills.Apps()
         self.state = "loading"
         self.detail = STATE_TEXT["loading"]
@@ -194,7 +203,12 @@ class Assistant(QObject):
             self._set_state("idle" if self.cfg.get("wake_enabled") else "hotkey",
                             None if self.cfg.get("wake_enabled") else f"Жми {self.cfg.get('hotkey_listen')}")
 
+    def _ducking(self):
+        return bool(self.live and self.live.running and self.cfg.get("live_dub") and self.cfg.get("live_duck", True))
+
     def _tts_start(self, dur):
+        if self._ducking():
+            skills.duck(True)
         self.mic.mute_for(dur + 0.6)
         self._set_state("speaking")
 
@@ -202,6 +216,8 @@ class Assistant(QObject):
         if not self.tts.q.empty():
             self.mic.mute_for(1.5)  # следующее предложение уже в очереди — микрофон не открываем
             return
+        if skills._ducked:
+            skills.duck(False)
         self.mic.unmute_after(0.35)
         if self._listen_after_speech:
             self._listen_after_speech = False
@@ -336,9 +352,14 @@ class Assistant(QObject):
             awaiting = time.time() < self.await_until or bool(foreign)
             if awaiting:
                 self._set_state("thinking", "Распознаю…")
+            live_mic = self.live_mic if not foreign and not awaiting else None
+            heard_lang = ""
             try:
                 t = time.time()
-                text = self.stt.transcribe(normalize_phrase(phrase), language=foreign)
+                if live_mic:  # живой перевод: язык угадывает Whisper — свою речь (ru/uk) разбираем как команды
+                    text, heard_lang = self.stt.transcribe_info(normalize_phrase(phrase), language="auto")
+                else:
+                    text = self.stt.transcribe(normalize_phrase(phrase), language=foreign)
                 took = time.time() - t
             except Exception as e:  # noqa: BLE001
                 log.get().warning("stt: %s", e)
@@ -352,6 +373,10 @@ class Assistant(QObject):
             if not text:
                 if awaiting:
                     self._idle()
+                continue
+            if live_mic and heard_lang and heard_lang not in ("ru", "uk") \
+                    and not split_wake(text, self.cfg.get("wake_words") or [])[0]:
+                live_mic(text, heard_lang)
                 continue
             # В журнал попадают только команды (с «Джарвис» или после горячей клавиши), а не разговоры в комнате.
             if awaiting or split_wake(text, self.cfg.get("wake_words") or [])[0]:
@@ -431,7 +456,21 @@ class Assistant(QObject):
                 self.add_timer(sec, "")
                 self.reply(f"Таймер на {say_duration(sec)} запущен.", followup=False)
                 return
+        if self.pending_sort:
+            folder, plan, until, _turn = self.pending_sort
+            self.pending_sort = None
+            if now < until and yes_no(cmd) is not None:
+                self.reply(filetools.apply_sort(folder, plan) if yes_no(cmd) else "Ничего не трогаю.", followup=False)
+                return
+        if self.feat("scenarios"):
+            sc = scenarios.find(self.cfg.get("scenarios") or [], cmd)
+            if sc:
+                self.run_scenario(sc)
+                return
         intent = router.match(cmd)
+        if intent and INTENT_FEATURE.get(intent.name) and not self.feat(INTENT_FEATURE[intent.name]):
+            self.reply("Эта возможность выключена: настройки, вкладка «Возможности».", followup=False)
+            return
         first = re.split(r"(?<=[.!?…])\s+", cmd.strip())[0]
         if first != cmd.strip():
             # «Закрой Steam. Закрой.» / «Открой Baldur's Gate 3. А, че раз?» — команда в первой фразе
@@ -500,6 +539,92 @@ class Assistant(QObject):
             answer = "Подтвердите, пожалуйста: да или нет?"
         self.reply(answer or "Готово.")
 
+    def feat(self, name: str) -> bool:
+        return bool(self.cfg.get("f_" + name, True))
+
+    # --- сценарии: шаги ---
+    def step_open(self, arg):
+        ok, what = self.apps.open(arg)
+        if not ok:
+            raise RuntimeError(what)
+
+    def step_close(self, arg):
+        self.apps.close(arg)
+
+    def step_url(self, arg):
+        winapi.open_target(arg if re.match(r"^\w+://", arg) else "https://" + arg)
+
+    def step_folder(self, arg):
+        skills.open_folder(arg)
+
+    def step_volume(self, arg):
+        skills.set_volume(int(re.sub(r"\D", "", arg) or 50))
+
+    def step_media(self, arg):
+        a = (arg or "play").strip().lower()
+        if a in ("mute", "unmute"):
+            skills.set_mute(a == "mute")
+        else:
+            skills.media_key(a)
+
+    def step_say(self, arg):
+        self.say_only(arg)
+
+    def step_wait(self, arg):
+        time.sleep(max(0.0, min(600.0, float((arg or "1").replace(",", ".")))))
+
+    def step_type(self, arg):
+        winapi.wait_modifiers_released()
+        winapi.type_text(arg)
+
+    def step_command(self, arg):
+        self.handle(arg)
+
+    def run_scenario(self, sc, speak=True):
+        log.get().info("сценарий %s", sc["name"])
+        if speak:
+            self.reply(f"Запускаю «{sc['name']}».", followup=False)
+        scenarios.run(sc, self, lambda done, errs: errs and log.get().info("сценарий %s: ошибок %d", sc["name"], len(errs)))
+
+    # --- переозвучка и живой перевод ---
+    def dub(self, text):
+        if self.cfg.get("tts_enabled") and self.ready_tts:
+            self.tts.say(text)
+
+    def set_live(self, on: bool, source: str = ""):
+        self.gui_action.emit("live", {"on": bool(on), "source": source})
+
+    # --- команды с телефона (Winter Chat) ---
+    def remote_command(self, text: str):
+        """Команда из личного чата «Джарвис» → (ответ, PNG или None). Голосом дома ничего не говорим."""
+        it = router.match(text)
+        if it and it.name == "screenshot" or re.search(r"(скинь|пришли|кинь|покажи|скрин)\w*.*(экран|скрин)", text.lower()):
+            png = self.grab_screen()
+            return ("Скриншот экрана." if png else "Не получилось сделать скриншот."), (base64.b64decode(png) if png else None)
+        if self.pending_power:
+            action, deadline = self.pending_power
+            yn = yes_no(text)
+            if yn is not None and time.time() < deadline:
+                self.pending_power = None
+                if yn:
+                    threading.Timer(3, winapi.power, args=(action,)).start()
+                    return {"shutdown": "Выключаю компьютер.", "restart": "Перезагружаю.", "sleep": "Отправляю в сон."}.get(
+                        action, "Выполняю."), None
+                return "Отменено.", None
+        if self.feat("scenarios"):
+            sc = scenarios.find(self.cfg.get("scenarios") or [], text)
+            if sc:
+                self.run_scenario(sc, speak=False)
+                return f"Запускаю сценарий «{sc['name']}».", None
+        if not self.llm_available() or not self.remote_llm.has_model():
+            return "Мой мозг сейчас не работает — с телефона понимаю только сценарии и «скинь скриншот».", None
+        gpu = self.sensors.gpu.name if self.sensors and self.sensors.gpu.ok else "нет данных"
+        ans = self.remote_llm.chat("[Команда пришла с телефона через Winter Chat, пользователь не у компьютера] " + text,
+                                   self.run_tool, gpu_name=gpu, mode="chat")
+        if self.pending_power:
+            ans = (ans + "\n" if ans else "") + "Подтверди: напиши «да» или «нет»."
+        return ans or "Готово.", None
+
     def _build_done(self, ok, text, folder):
         self.reply(text, followup=False)
         self.gui_action.emit("notify", text)
@@ -543,10 +668,10 @@ class Assistant(QObject):
                      else "Новости сейчас недоступны")
         return "\n".join(parts)
 
-    def grab_screen(self) -> str:
+    def grab_screen(self, region=None, hide_live=False) -> str:
         """Снимок экрана для зрения (PNG в base64). Снимает главный поток — ждём его тут."""
         done, box = threading.Event(), {}
-        self.gui_action.emit("grab", {"event": done, "box": box})
+        self.gui_action.emit("grab", {"event": done, "box": box, "region": region, "hide_live": hide_live})
         done.wait(6)
         png = box.get("png")
         return base64.b64encode(png).decode() if png else ""
@@ -661,6 +786,72 @@ class Assistant(QObject):
             return devtools.open_roblox_place(str(args.get("name") or ""), self.cfg.get("roblox_places") or "")
         if name == "dev_errors":
             return devtools.roblox_errors() if args.get("engine") == "roblox" else devtools.unity_errors()
+        if name == "create_scenario":
+            sc = scenarios.clean(args)
+            if not sc:
+                return "не получилось: нужно название и хотя бы один шаг (" + ", ".join(scenarios.STEP_TYPES) + ")"
+            self.cfg.set("scenarios", scenarios.upsert(self.cfg.get("scenarios") or [], sc))
+            return "сценарий сохранён: " + scenarios.describe(sc)
+        if name == "delete_scenario":
+            out, ok = scenarios.remove(self.cfg.get("scenarios") or [], str(args.get("name", "")))
+            if ok:
+                self.cfg.set("scenarios", out)
+            return "сценарий удалён" if ok else "такого сценария нет"
+        if name == "list_scenarios":
+            scs = self.cfg.get("scenarios") or []
+            return "; ".join(scenarios.describe(x) for x in scs) if scs else "сценариев пока нет"
+        if name == "run_scenario":
+            sc = scenarios.find(self.cfg.get("scenarios") or [], str(args.get("name", "")))
+            if not sc:
+                return "такого сценария нет"
+            self.run_scenario(sc, speak=False)
+            return f"сценарий «{sc['name']}» запущен"
+        if name == "steam_playtime":
+            return steamtools.playtime_text(str(args.get("game") or ""))
+        if name == "steam_wishlist_sales":
+            return steamtools.wishlist_sales()
+        if name == "steam_downloads":
+            return steamtools.open_downloads()
+        if name == "find_files":
+            found = filetools.find_files(str(args.get("query", "")))
+            return "\n".join(found) if found else "ничего похожего не нашёл в Рабочем столе, Документах, Загрузках, Изображениях и Видео"
+        if name == "open_file":
+            path = str(args.get("path", ""))
+            if not os.path.exists(path):
+                return "такого файла нет"
+            if args.get("folder"):
+                winapi.open_target(os.path.dirname(path))
+            else:
+                winapi.open_target(path)
+            return "открыто"
+        if name == "sort_downloads":
+            folder = Path.home() / "Downloads"
+            plan = filetools.plan_sort(folder)
+            if not plan:
+                return "в Загрузках нечего разбирать"
+            self.pending_sort = (folder, plan, time.time() + 120, int(args.get("_turn") or 0))
+            return ("НИЧЕГО ЕЩЁ НЕ ПЕРЕЛОЖЕНО. Скажи пользователю план и спроси «разложить?»: " + filetools.describe_plan(plan)
+                    + ". После «да» вызови sort_downloads_confirm.")
+        if name == "sort_downloads_confirm":
+            if (not self.pending_sort or time.time() > self.pending_sort[2]
+                    or int(args.get("_turn") or 0) <= self.pending_sort[3]):
+                return "ещё рано: сначала спроси пользователя «разложить?» и дождись его «да» в следующем сообщении"
+            folder, plan, _, _ = self.pending_sort
+            self.pending_sort = None
+            return filetools.apply_sort(folder, plan)
+        if name == "undo_sort":
+            return filetools.undo_sort()
+        if name == "disk_usage":
+            return filetools.disk_usage(str(args.get("path") or ""))
+        if name == "translate_screen":
+            png = self.grab_screen()
+            if not png:
+                return "не получилось сделать снимок экрана"
+            return self.llm.see(png, "Переведи на русский весь текст на экране, который не на русском. Только перевод.")
+        if name == "live_translate":
+            on = bool(args.get("on", True))
+            self.set_live(on, str(args.get("source") or ""))
+            return "живой перевод включён" if on else "живой перевод выключен"
         if name == "power":
             a = str(args.get("action", ""))
             if a == "lock":
@@ -696,6 +887,20 @@ class Assistant(QObject):
             except Exception as e:  # noqa: BLE001
                 log.get().warning("translate: %s", e)
                 self.reply("Не получилось перевести.", followup=False)
+        elif n == "live":
+            if args.get("dub"):
+                self.cfg.set("live_dub", True)
+            self.set_live(args.get("on", True), args.get("source") or "")
+            self.reply("Включаю перевод." if args.get("on", True) else "Перевод выключен.", followup=False)
+        elif n == "translate_screen":
+            if not self.llm_available():
+                self.reply("Для перевода с экрана нужен мозг.", followup=False)
+                return
+            self._set_state("thinking", "Смотрю на экран…")
+            png = self.grab_screen()
+            out = self.llm.see(png, "Переведи на русский весь текст на экране, который не на русском. Только перевод, "
+                                    "коротко.") if png else "Не получилось сделать снимок экрана."
+            self.reply(out, followup=False)
         elif n == "listen_foreign":
             self.next_lang = args.get("lang") or "auto"
             self.foreign_until = time.time() + 40

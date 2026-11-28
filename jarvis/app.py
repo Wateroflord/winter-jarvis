@@ -82,7 +82,7 @@ class App(QObject):
         self.sensors.start()
         self.media = NowPlaying()
         self.media.start()
-        self.chat = WinterChat()
+        self.chat = WinterChat(self.cfg)
         self.chat.start()
         self.assistant = Assistant(self.cfg, self.sensors, self.media, self.chat)
         self.hud = HudManager(self.cfg, self.assistant, self.sensors, self.media, self.chat)
@@ -98,6 +98,10 @@ class App(QObject):
             self.register_hotkeys()
         self.cfg.on_change(self._on_cfg)
         self.assistant.start()
+        from .remote import Remote
+        self.remote = Remote(self.cfg, self.assistant.remote_command)
+        self.remote.start()
+        self._live = None
         if winapi.is_frozen() and "--smoke" not in sys.argv:
             try:
                 winapi.set_autostart(bool(self.cfg.get("autostart")), f'"{sys.executable}" --autostart')
@@ -110,15 +114,18 @@ class App(QObject):
             QTimer.singleShot(1500, self.show_welcome)
 
     def _on_cfg(self, key, _value):
-        if key.startswith("hotkey_"):
+        if key.startswith("hotkey_") or key == "f_dictate":
             self.register_hotkeys()
+        if key == "f_remote" and getattr(self, "remote", None):
+            self.remote.poke()
 
     def register_hotkeys(self):
         if self.hotkeys is not None:
             self.hotkeys.register({"listen": self.cfg.get("hotkey_listen"), "hud": self.cfg.get("hotkey_hud"),
                                    "edit": self.cfg.get("hotkey_edit"), "mute": self.cfg.get("hotkey_mute"),
                                    "chat": self.cfg.get("hotkey_chat"), "ptt": self.cfg.get("hotkey_ptt"),
-                                   "dictate": self.cfg.get("hotkey_dictate")})
+                                   "dictate": self.cfg.get("hotkey_dictate") if self.cfg.get("f_dictate", True) else "",
+                                   "live": self.cfg.get("hotkey_live")})
 
     def on_hotkey(self, name):
         if name == "listen":
@@ -134,6 +141,8 @@ class App(QObject):
         elif name == "ptt":
             self.chat_window()  # окно должно существовать, чтобы принять текст
             self.assistant.ptt_start(winapi.parse_hotkey(self.cfg.get("hotkey_ptt"))[1])
+        elif name == "live":
+            self.set_live(not (self._live is not None and self._live.isVisible()))
         elif name == "dictate":
             self.assistant.dictate_start(winapi.parse_hotkey(self.cfg.get("hotkey_dictate"))[1])
 
@@ -181,6 +190,8 @@ class App(QObject):
             self.screenshot(bool((payload or {}).get("silent")))
         elif kind == "grab":
             self.grab_for_vision(payload)
+        elif kind == "live":
+            self.set_live(payload.get("on", True), payload.get("source") or "")
         elif kind == "hud":
             self.hud.handle_command(payload or {})
         elif kind == "settings":
@@ -195,19 +206,39 @@ class App(QObject):
             on, delay = payload
             QTimer.singleShot(int(delay * 1000), lambda: self.assistant.set_listening(on, speak=False))
 
+    def set_live(self, on: bool, source: str = ""):
+        """Окно перевода в реальном времени: включить/выключить (выключенное ничего не грузит)."""
+        if on:
+            if self._live is None:
+                from .ui.live import LiveWindow
+                self._live = LiveWindow(self)
+            self._live.start(source)
+        elif self._live is not None:
+            self._live.stop()
+        self.cfg.set("live_on", bool(on))
+
     def grab_for_vision(self, payload):
         """Снимок экрана для «посмотри на экран»: без HUD и окон Джарвиса, уменьшенный (меньше работы нейросети)."""
         from PySide6.QtCore import QBuffer, QByteArray, QIODevice
         from PySide6.QtGui import QCursor
-        hidden = [w for w in (self.settings_dlg, self._chat) if w is not None and w.isVisible()]
+        wins = [self.settings_dlg, self._chat] + ([self._live] if payload.get("hide_live") else [])
+        hidden = [w for w in wins if w is not None and w.isVisible()]
         for w in hidden:
             w.hide()
         self.hud.set_hidden_for_screenshot(True)
 
         def grab():
             try:
-                screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
-                img = screen.grabWindow(0).toImage()
+                reg = payload.get("region") or []
+                if len(reg) == 4:
+                    from PySide6.QtCore import QPoint
+                    screen = QGuiApplication.screenAt(QPoint(reg[0] + reg[2] // 2, reg[1] + reg[3] // 2)) \
+                        or QGuiApplication.primaryScreen()
+                    g = screen.geometry()
+                    img = screen.grabWindow(0, reg[0] - g.x(), reg[1] - g.y(), reg[2], reg[3]).toImage()
+                else:
+                    screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+                    img = screen.grabWindow(0).toImage()
                 if img.width() > 1600:
                     img = img.scaledToWidth(1600, Qt.TransformationMode.SmoothTransformation)
                 data = QByteArray()
@@ -301,6 +332,13 @@ class App(QObject):
         a._idle()
         dev = {"cuda": "видеокарте", "cpu": "процессоре"}.get(a.stt.device, a.stt.device)
         return f"Распознавание: {a.stt.loaded_name} на {dev}"
+
+    def _job_silero(self, progress, cancel):
+        from . import silero
+        silero.install(progress, cancel)
+        self.cfg.set("tts_engine", "silero")
+        self.assistant.say_only("Новый голос установлен. Как вам?")
+        return "Голос Silero установлен и выбран"
 
     def _job_tts_reload(self, progress, cancel):  # noqa: ARG002
         a = self.assistant
@@ -423,6 +461,21 @@ def _smoke_finish(app, out):
             if app.cfg.get("listening") != was:
                 ERRORS.append("Enter в поле настроек переключил прослушивание")
                 app.assistant.set_listening(was, speak=False)
+        for tab, fname in (("Возможности", "settings_features.png"), ("Сценарии", "settings_scenarios.png"),
+                           ("Голос", "settings_voice.png")):
+            app.settings_dlg.open_tab(tab)
+            for _ in range(10):
+                app.qapp.processEvents()
+                time.sleep(0.03)
+            app.settings_dlg.grab().save(os.path.join(out, fname), "PNG")
+        # окно перевода в реальном времени (источник «звук ПК»: на CI звука нет — главное, что окно живое)
+        app.set_live(True, "pc")
+        app._live.line.emit("How are you doing today?", "Как у тебя дела сегодня?")
+        for _ in range(20):
+            app.qapp.processEvents()
+            time.sleep(0.03)
+        app._live.grab().save(os.path.join(out, "live_window.png"), "PNG")
+        app.set_live(False)
         app.settings_dlg.open_tab("Память")
         for _ in range(10):
             app.qapp.processEvents()

@@ -59,6 +59,31 @@ DEFAULTS = {
     "winterchat_confirm": True,       # переспрашивать перед отправкой сообщения в Winter Chat
     "vision_model": "",               # модель для «посмотри на экран» (пусто — та же, что у мозга)
     "roblox_places": "",              # «Название = ссылка или ID места», по одному в строке
+    # Возможности: каждую можно выключить, чтобы не грузить ПК (выключенная не держит потоков и не попадает в мозг)
+    "f_vision": True,                 # «что на экране», перевод текста с экрана
+    "f_translate": True,              # переводчик голосом
+    "f_news": True,                   # брифинг и новости
+    "f_winterchat": True,             # следить за Winter Chat и писать друзьям
+    "f_dictate": True,                # диктовка Ctrl+Alt+D
+    "f_dev": True,                    # Unity и Roblox
+    "f_steam": True,                  # Steam: часы, скидки, загрузки
+    "f_files": True,                  # поиск файлов, разбор Загрузок, место на диске
+    "f_scenarios": True,              # свои сценарии
+    "f_remote": False,                # управление ПК через личный чат «Джарвис» в Winter Chat
+    "remote_chat_id": "",
+    "scenarios": [],                  # [{"name", "phrases": [...], "steps": [{"do", "arg"}]}]
+    # Перевод в реальном времени (окно HUD)
+    "live_on": False,
+    "live_source": "pc",              # mic / pc / screen
+    "live_dub": False,                # переозвучка русским голосом
+    "live_duck": True,                # приглушать звук игры/видео, пока говорит переозвучка
+    "live_interval": 4,               # текст на экране: раз в N секунд
+    "live_region": [],                # [x, y, w, h] — часть экрана; пусто — весь экран
+    "live_geo": [],                   # положение и размер окна перевода
+    "hotkey_live": "Ctrl+Alt+T",
+    # Голос Silero (живее, ставится отдельно)
+    "tts_engine": "piper",            # piper / silero
+    "silero_speaker": "aidar",
 }
 
 

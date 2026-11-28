@@ -81,10 +81,14 @@ class STT:
 
     def transcribe(self, audio: np.ndarray, prompt_extra: str = "", language: str = "") -> str:
         """language — разово другой язык (переводчик: «pl», «en» или «auto»), иначе из настроек."""
+        return self.transcribe_info(audio, prompt_extra, language)[0]
+
+    def transcribe_info(self, audio: np.ndarray, prompt_extra: str = "", language: str = ""):
+        """(текст, язык, который услышал Whisper)."""
         with self.lock:
             m = self.model
         if m is None:
-            return ""
+            return "", ""
         lang = language or self.cfg.get("stt_language")
         lang = None if lang == "auto" else lang
         beam = 3 if self.device == "cuda" else 2
@@ -99,9 +103,10 @@ class STT:
                 continue
             parts.append(s.text.strip())
         text = " ".join(p for p in parts if p).strip()
+        heard = getattr(info, "language", "") or (lang or "")
         if is_hallucination(text):
-            return ""
+            return "", heard
         # Whisper иногда «дописывает» нашу подсказку — такие куски выкидываем.
         if text and not language and text in PROMPT:
-            return ""
-        return text
+            return "", heard
+        return text, heard

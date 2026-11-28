@@ -35,7 +35,8 @@ def run(argv):
             rep["errors"].append(f"{name}: {traceback.format_exc()}")
 
     mods = ["numpy", "sounddevice", "psutil", "requests", "faster_whisper", "ctranslate2", "onnxruntime", "piper",
-            "pynvml", "PySide6.QtNetwork", "jarvis.assistant", "jarvis.app", "jarvis.ui.settings"]
+            "pynvml", "PySide6.QtNetwork", "jarvis.assistant", "jarvis.app", "jarvis.ui.settings", "soundcard",
+            "jarvis.livetr", "jarvis.ui.live", "jarvis.remote", "jarvis.silero", "jarvis.steamtools", "jarvis.filetools"]
     if sys.platform == "win32":
         mods += ["pycaw.pycaw", "comtypes", "winrt.windows.media.control", "jarvis.ui.hotkeys"]
     for m in mods:
@@ -112,6 +113,28 @@ def run(argv):
                 raise AssertionError(res)
             return res
         check("tts: foreign voices", foreign_voices)
+
+        def silero_voice():
+            from jarvis import silero
+            t0 = time.time()
+            silero.install()
+            v = silero.SileroVoice()
+            audio, sr = v.synth("Добрый вечер, сэр. На улице минус 6 градусов.")
+            v.stop()
+            if audio is None or len(audio) < sr:
+                raise AssertionError(v.error or "пусто")
+            return {"секунд звука": round(len(audio) / sr, 1), "установка+синтез, с": round(time.time() - t0)}
+        if getattr(sys, "frozen", False):  # только в собранном exe: проверяем именно то, что получит пользователь
+            check("tts: silero", silero_voice, soft=True)
+
+        def loopback():
+            import threading
+            from jarvis.livetr import loopback_frames
+            stop, got = threading.Event(), []
+            threading.Timer(1.0, stop.set).start()
+            loopback_frames(stop, got.append)
+            return {"кадров": len(got)}
+        check("audio: loopback", loopback, soft=True)
 
     def audio_devices():
         from jarvis.audio import devices

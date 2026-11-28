@@ -46,6 +46,24 @@ R_LISTEN_FOREIGN = re.compile(r"^(переведи|переклади|послу
                               r"( по | на )?" + _LANG_WORD + r"?$|^(переведи|переклади) с " + _LANG_WORD + r"$")
 
 
+R_LIVE_ON = re.compile(r"^(включи|открой|запусти|увімкни|відкрий|врубай|вруби)( живой| живий| синхронный)? (перевод|переклад|переводчик|"
+                       r"перекладач|переозвучк\w*)( в реальном времени| в реальному часі| экрана| екрану| звука| звуку| речи| "
+                       r"мови| игры| гри| видео| вокруг)?$")
+R_LIVE_OFF = re.compile(r"^(выключи|закрой|останови|вимкни|закрий|зупини|убери)( живой| живий)? (перевод|переклад|переводчик|"
+                        r"перекладач|переозвучк\w*)( в реальном времени| в реальному часі)?$")
+R_TR_SCREEN = re.compile(r"^(переведи|переклади|перекладі) (что|що|текст|то что|те що|всё|все)( написано)? (на|у|в) (экране|екрані)$")
+
+
+def live_source(text: str) -> str:
+    if re.search(r"экран|екран|текст", text):
+        return "screen"
+    if re.search(r"реч|мов[иау]|вокруг|микрофон|мікрофон|люд", text):
+        return "mic"
+    if re.search(r"звук|игр|гри|видео|відео|ютуб|переозвуч", text):
+        return "pc"
+    return ""
+
+
 def lang_code(word: str) -> str:
     w = word or ""
     if "польс" in w or "польськ" in w:
@@ -175,6 +193,12 @@ def match(text: str):
         return Intent("thanks")
     if R_BRIEFING.match(n):
         return Intent("briefing")
+    if R_LIVE_ON.match(n):
+        return Intent("live", {"on": True, "source": live_source(n), "dub": "озвуч" in n})
+    if R_LIVE_OFF.match(n):
+        return Intent("live", {"on": False})
+    if R_TR_SCREEN.match(n):
+        return Intent("translate_screen")
     m = R_LISTEN_FOREIGN.match(n)
     if m:
         word = next((g for g in m.groups()[::-1] if g and lang_code(g)), "")

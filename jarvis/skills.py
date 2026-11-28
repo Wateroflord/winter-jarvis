@@ -80,6 +80,32 @@ def change_volume(delta: int) -> int | None:
     return set_volume(cur + delta)
 
 
+_ducked = {}  # pid → громкость приложения до приглушения
+
+
+def duck(on: bool, level: float = 0.25):
+    """Приглушить звук других программ (игра, видео), пока говорит переозвучка, и вернуть обратно."""
+    def do():
+        from pycaw.pycaw import AudioUtilities
+        me = os.getpid()
+        for ses in AudioUtilities.GetAllSessions():
+            p = ses.Process
+            if p is None or p.pid == me:
+                continue
+            vol = ses.SimpleAudioVolume
+            if on and p.pid not in _ducked:
+                _ducked[p.pid] = vol.GetMasterVolume()
+                vol.SetMasterVolume(_ducked[p.pid] * level, None)
+            elif not on and p.pid in _ducked:
+                vol.SetMasterVolume(_ducked.pop(p.pid), None)
+        if not on:
+            _ducked.clear()
+    try:
+        _com(do)
+    except Exception as e:  # noqa: BLE001
+        log.get().info("приглушение: %s", e)
+
+
 def set_mute(mute: bool):
     try:
         _com(lambda: _endpoint().SetMute(1 if mute else 0, None))
