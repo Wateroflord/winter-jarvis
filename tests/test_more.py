@@ -145,3 +145,13 @@ def test_steam_best_account_skips_empty(monkeypatch):
     monkeypatch.setattr(steamtools, "installed_names", lambda: {"570": "Dota 2"})
     assert steamtools.best_account()[0] == "2"
     assert steamtools.playtime_text("дота 2").startswith("Dota 2: 10 ч")
+
+
+def test_scenario_commands():
+    from jarvis import scenarios
+    scs = [scenarios.clean({"name": "проверка", "steps": [{"do": "wait", "arg": "1"}]})]
+    assert scenarios.command(scs, "запусти сценарий проверка")[0] == "run"
+    assert scenarios.command(scs, "удали сценарий проверка") == ("delete", "проверка")
+    assert scenarios.command(scs, "какие у меня сценарии?") == ("list", None)
+    assert scenarios.command(scs, "сколько времени") is None
+    assert scenarios.command(scs, "создай сценарий «мои игры»: открой Steam") is None

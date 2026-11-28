@@ -462,11 +462,13 @@ class Assistant(QObject):
             if now < until and yes_no(cmd) is not None:
                 self.reply(filetools.apply_sort(folder, plan) if yes_no(cmd) else "Ничего не трогаю.", followup=False)
                 return
-        if self.feat("scenarios"):
-            sc = scenarios.find(self.cfg.get("scenarios") or [], cmd)
-            if sc:
-                self.run_scenario(sc)
-                return
+        c = scenarios.command(self.cfg.get("scenarios") or [], cmd) if self.feat("scenarios") else None
+        if c and c[0] == "run":
+            self.run_scenario(c[1])
+            return
+        if c:
+            self.reply(self.scenario_command(cmd)[2], followup=False)
+            return
         intent = router.match(cmd)
         if intent and INTENT_FEATURE.get(intent.name) and not self.feat(INTENT_FEATURE[intent.name]):
             self.reply("Эта возможность выключена: настройки, вкладка «Возможности».", followup=False)
@@ -580,6 +582,28 @@ class Assistant(QObject):
     def step_command(self, arg):
         self.handle(arg)
 
+    def scenario_command(self, text):
+        """Сценарии точными командами (без нейросети): (инструмент, подпись, ответ) или None."""
+        if not self.feat("scenarios"):
+            return None
+        scs = self.cfg.get("scenarios") or []
+        c = scenarios.command(scs, text)
+        if not c:
+            return None
+        kind, x = c
+        if kind == "run":
+            self.run_scenario(x, speak=False)
+            return "run_scenario", x["name"], f"Запускаю сценарий «{x['name']}»."
+        if kind == "delete":
+            out, ok = scenarios.remove(scs, x)
+            if ok:
+                self.cfg.set("scenarios", out)
+                return "delete_scenario", x, f"Удалил сценарий «{x}»."
+            return "delete_scenario", x, f"Не нашёл сценарий «{x}»."
+        if not scs:
+            return "list_scenarios", "", "Сценариев пока нет. Скажи, например: «создай сценарий „отдых“: открой Steam и Discord»."
+        return "list_scenarios", "", "Твои сценарии: " + "; ".join(scenarios.describe(s) for s in scs)
+
     def run_scenario(self, sc, speak=True):
         log.get().info("сценарий %s", sc["name"])
         if speak:
@@ -611,11 +635,9 @@ class Assistant(QObject):
                     return {"shutdown": "Выключаю компьютер.", "restart": "Перезагружаю.", "sleep": "Отправляю в сон."}.get(
                         action, "Выполняю."), None
                 return "Отменено.", None
-        if self.feat("scenarios"):
-            sc = scenarios.find(self.cfg.get("scenarios") or [], text)
-            if sc:
-                self.run_scenario(sc, speak=False)
-                return f"Запускаю сценарий «{sc['name']}».", None
+        sc = self.scenario_command(text)
+        if sc:
+            return sc[2], None
         if not self.llm_available() or not self.remote_llm.has_model():
             return "Мой мозг сейчас не работает — с телефона понимаю только сценарии и «скинь скриншот».", None
         gpu = self.sensors.gpu.name if self.sensors and self.sensors.gpu.ok else "нет данных"

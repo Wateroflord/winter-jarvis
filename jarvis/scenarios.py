@@ -105,3 +105,24 @@ def run(sc: dict, actions, on_done=None):
             on_done(done, errors)
 
     threading.Thread(target=work, name="scenario", daemon=True).start()
+
+
+_DEL = re.compile(r"^(удали|удалить|убери|сотри|видали|видалити)\s+(сценарий|сценарій|режим)\s+(.+)$")
+_LIST = re.compile(r"^(какие|мои|покажи|список|перечисли|які|мої|що за)\b.*(сценари|сценарі)")
+_CREATE = re.compile(r"^(создай|создать|сделай|добавь|запиши|створи|зроби|додай)\b")
+
+
+def command(scs: list, text: str):
+    """Точные команды без нейросети: («run»|«delete»|«list», сценарий/имя/None) или None."""
+    n = normalize(text)
+    if _CREATE.match(n):
+        return None
+    m = _DEL.match(n)
+    if m:
+        return "delete", m.group(3).strip()
+    if _LIST.search(n):
+        return "list", None
+    sc = find(scs, text)
+    if sc:
+        return "run", sc
+    return None

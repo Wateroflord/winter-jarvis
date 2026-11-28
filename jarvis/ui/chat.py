@@ -189,6 +189,11 @@ class ChatWindow(QWidget):
     def _work(self, text, speak):
         a = self.a
         try:
+            sc = a.scenario_command(text)
+            if sc:  # сценарии — точной командой, без нейросети
+                self.tool.emit(sc[0], sc[1])
+                self.done.emit(sc[2])
+                return
             if not a.llm_available():
                 if not a.llm.installed():
                     raise RuntimeError("Мозг не установлен: Настройки → «Мозг» → «Установить Ollama и модель».")
