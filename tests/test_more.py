@@ -115,3 +115,9 @@ def test_tools_follow_features():
     assert not {"steam_playtime", "find_files", "look_at_screen", "weather", "internet_search"} & off
     assert "open_app" in off
     json.dumps(llm.TOOLS)  # схема инструментов сериализуется для Ollama
+
+
+def test_loopback_error_text():
+    from jarvis.livetr import loopback_error
+    assert "колонки" in loopback_error(RuntimeError("Error 0x80070490"))
+    assert "звук ПК" in loopback_error(RuntimeError("boom"))

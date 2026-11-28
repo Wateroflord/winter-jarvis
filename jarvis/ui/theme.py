@@ -28,6 +28,9 @@ QProgressBar::chunk { background: #56d6ff; }
 QGroupBox { border: 1px solid rgba(86,214,255,70); margin-top: 14px; padding: 12px 10px 10px 10px; }
 QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; color: #56d6ff; }
 QScrollArea { border: none; }
+QListWidget { background: #0a1d2b; border: 1px solid rgba(86,214,255,110); }
+QListWidget::item { padding: 5px 6px; }
+QListWidget::item:selected { background: #56d6ff; color: #02131e; }
 QMenu { background: #06121c; border: 1px solid #56d6ff; }
 QMenu::item { padding: 6px 22px; }
 QMenu::item:selected { background: #56d6ff; color: #02131e; }

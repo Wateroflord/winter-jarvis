@@ -20,6 +20,16 @@ SCREEN_PROMPT = ("Найди на картинке весь текст, кото
                  "строками, без пояснений и без исходного текста. Если такого текста нет — ответь одним словом: нет")
 
 
+def loopback_error(e) -> str:
+    """Понятный текст ошибки захвата звука ПК."""
+    t = str(e)
+    if "0x80070490" in t or "0x88890004" in t:
+        return "Не нашёл колонки или наушники — подключи их и включи перевод заново."
+    if "No module" in t:
+        return "Нет модуля захвата звука — переустанови Джарвиса через Winter Hub."
+    return f"Не могу слушать звук ПК: {t}"
+
+
 def loopback_frames(stop: threading.Event, on_frame, frame=480):
     """Звук, который сейчас играет на ПК (WASAPI loopback), кадрами по 30 мс, 16 кГц, моно."""
     import soundcard as sc
@@ -142,7 +152,7 @@ class LiveTranslator:
             loopback_frames(self._stop, on_frame)
         except Exception as e:  # noqa: BLE001
             log.get().warning("loopback: %s", e)
-            self.on_status(f"Не могу слушать звук ПК: {e}")
+            self.on_status(loopback_error(e))
 
     # --- текст на экране ------------------------------------------------------------------------
     def _run_screen(self):
