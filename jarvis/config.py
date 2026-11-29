@@ -91,6 +91,11 @@ DEFAULTS = {
     "clips_chat_id": "",              # куда (пусто — личная группа «Джарвис»)
     "clips_chat_name": "",
     "hotkey_clip": "Ctrl+Alt+R",
+    "clips_dota": "multi",            # авто-клипы в Доте: all — каждый килл, multi — серии и победа, off
+    "clips_dota_send": False,         # авто-клипы тоже кидать в Winter Chat
+    # Статус «во что играю» в Winter Chat
+    "f_presence": True,
+    "presence_prev": {},
     # Голос Silero (живее, ставится отдельно)
     "tts_engine": "piper",            # piper / silero
     "silero_speaker": "aidar",

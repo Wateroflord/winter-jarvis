@@ -79,8 +79,9 @@ def concat_list(paths) -> str:
     return "".join("file '" + str(p).replace("'", "'\\''") + "'\n" for p in paths)
 
 
-def clip_name(now: datetime) -> str:
-    return f"Клип {now:%Y-%m-%d %H-%M-%S}.mp4"
+def clip_name(now: datetime, label: str = "") -> str:
+    safe = "".join(ch for ch in label if ch not in '\\/:*?"<>|').strip()
+    return f"Клип {safe + ' ' if safe else ''}{now:%Y-%m-%d %H-%M-%S}.mp4"
 
 
 class AudioRing:
@@ -328,7 +329,7 @@ class ClipRecorder:
                 self._stop.wait(3)
         self._audio_thread = None
 
-    def save(self) -> Path:
+    def save(self, label: str = "") -> Path:
         """Склеить последние куски (+ звук) в mp4. Возвращает путь к клипу."""
         if not self.running:
             raise RuntimeError("запись клипов не идёт — включи её в настройках Джарвиса")
@@ -339,7 +340,7 @@ class ClipRecorder:
         if not chosen:
             raise RuntimeError("ещё нечего сохранять — подожди пару секунд")
         dur = clip_duration(chosen, now)
-        out = clips_dir() / clip_name(datetime.now())
+        out = clips_dir() / clip_name(datetime.now(), label)
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             # Копируем куски, пока ffmpeg их не перезаписал.

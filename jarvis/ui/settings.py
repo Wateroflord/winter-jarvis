@@ -737,6 +737,7 @@ class SettingsDialog(QDialog):
             ("game_mode", "Игровой режим HUD (проверка окна раз в 2 с)", True),
             ("f_dictate", "Диктовка в любое окно (держи Ctrl+Alt+D)", True),
             ("f_winterchat", "Winter Chat: следить за сообщениями и писать друзьям", True),
+            ("f_presence", "Статус «🎮 играет в …» в Winter Chat, пока запущена игра", True),
             ("f_dev", "Unity и Roblox", True),
             ("f_steam", "Steam: часы, скидки, загрузки", True),
             ("f_files", "Файлы: поиск, разбор Загрузок, место на диске", True),
@@ -775,6 +776,8 @@ class SettingsDialog(QDialog):
         t = QTimer(w)
         t.timeout.connect(lambda: self.remote_lbl.setText("Состояние: " + (getattr(self.ctx, "remote", None).status
                                                                             if getattr(self.ctx, "remote", None) else "—")))
+        t.timeout.connect(lambda: self.dota_lbl.setText("Дота: " + (getattr(self.ctx, "dota_clips", None).status
+                                                                       if getattr(self.ctx, "dota_clips", None) else "—")))
         t.timeout.connect(lambda: self.clips_lbl.setText("Состояние: " + (getattr(self.ctx, "clips", None).status
                                                                            if getattr(self.ctx, "clips", None) else "—")))
         t.start(1500)
@@ -862,6 +865,21 @@ class SettingsDialog(QDialog):
         gv.addLayout(_row(pb, op, "stretch"))
         self.clips_lbl = _label("", "muted")
         gv.addWidget(self.clips_lbl)
+        gv.addWidget(_label("<b>Авто-клипы в Dota 2</b> — Джарвис сам сохраняет клип после серии убийств и победы. "
+                            "Один раз допиши в Steam → Dota 2 → Свойства → Параметры запуска: <b>-gamestateintegration</b>",
+                            "muted"))
+        dm = QComboBox()
+        for code, title in (("multi", "Серии убийств (2+) и победа"), ("all", "Каждое убийство и победа"), ("off", "Выключено")):
+            dm.addItem(title, code)
+        dm.setCurrentIndex(max(0, dm.findData(self.cfg.get("clips_dota") or "multi")))
+        dm.currentIndexChanged.connect(lambda _i: self.cfg.set("clips_dota", dm.currentData()))
+        ds = QCheckBox("Авто-клипы тоже отправлять в Winter Chat")
+        ds.setChecked(bool(self.cfg.get("clips_dota_send")))
+        ds.toggled.connect(lambda on: self.cfg.set("clips_dota_send", on))
+        gv.addLayout(_row(QLabel("Когда сохранять:"), dm, "stretch"))
+        gv.addWidget(ds)
+        self.dota_lbl = _label("", "muted")
+        gv.addWidget(self.dota_lbl)
         return g
 
     def _tab_scenarios(self):

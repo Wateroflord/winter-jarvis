@@ -103,8 +103,16 @@ class App(QObject):
         self.remote.start()
         from .clips import ClipRecorder
         self.clips = ClipRecorder(self.cfg)
+        from .dota_gsi import DotaClips
+        self.dota_clips = DotaClips(self.cfg, lambda label: self.save_clip(label=label, auto=True))
         if self.cfg.get("f_clips") and IS_WINDOWS and "--smoke" not in sys.argv:
             self.clips.start()
+            if (self.cfg.get("clips_dota") or "multi") != "off":
+                self.dota_clips.start()
+        from .presence import Presence
+        self.presence = Presence(self.cfg)
+        if "--smoke" not in sys.argv:
+            self.presence.start()
         self._live = None
         if winapi.is_frozen() and "--smoke" not in sys.argv:
             try:
@@ -120,11 +128,18 @@ class App(QObject):
     def _on_cfg(self, key, _value):
         if key.startswith("hotkey_") or key in ("f_dictate", "f_clips"):
             self.register_hotkeys()
-        if key == "f_clips" and getattr(self, "clips", None):
+        if key in ("f_clips", "clips_dota") and getattr(self, "clips", None):
             if self.cfg.get("f_clips"):
                 self.clips.start()
+                if (self.cfg.get("clips_dota") or "multi") != "off":
+                    self.dota_clips.start()
+                else:
+                    self.dota_clips.stop()
             else:
                 self.clips.stop()
+                self.dota_clips.stop()
+        if key == "f_presence" and getattr(self, "presence", None):
+            self.presence.poke()
         if key in ("clips_seconds", "clips_fps", "clips_audio", "clips_monitor") and self.cfg.get("f_clips") \
                 and getattr(self, "clips", None):
             import threading
@@ -224,8 +239,9 @@ class App(QObject):
             on, delay = payload
             QTimer.singleShot(int(delay * 1000), lambda: self.assistant.set_listening(on, speak=False))
 
-    def save_clip(self, chat_id=None):
-        """Сохранить последние секунды экрана и (если включено) кинуть в Winter Chat. Работает в фоне."""
+    def save_clip(self, chat_id=None, label="", auto=False):
+        """Сохранить последние секунды экрана и (если включено) кинуть в Winter Chat. Работает в фоне.
+        auto — авто-клип из Доты (label — «Тройное убийство»): в чат только если включено отдельно."""
         import threading
 
         from .clips import send_clip
@@ -233,9 +249,12 @@ class App(QObject):
         def work():
             note = self.assistant.gui_action.emit
             try:
-                path = self.clips.save()
+                path = self.clips.save(label)
             except Exception as e:  # noqa: BLE001
                 note("notify", f"Клип не сохранился: {e}")
+                return
+            if auto and not self.cfg.get("clips_dota_send"):
+                note("notify", f"Авто-клип: {label}")
                 return
             if not self.cfg.get("clips_send") and chat_id is None:
                 note("notify", f"Клип сохранён: Видео → Jarvis Clips → {path.name}")
