@@ -1,0 +1,173 @@
+{
+ "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+ "frozen": false,
+ "checks": {
+  "import numpy": {
+   "ok": true,
+   "result": "2.5.5",
+   "sec": 0.07
+  },
+  "import sounddevice": {
+   "ok": true,
+   "result": "0.5.6",
+   "sec": 0.68
+  },
+  "import psutil": {
+   "ok": true,
+   "result": "7.2.2",
+   "sec": 0.01
+  },
+  "import requests": {
+   "ok": true,
+   "result": "2.34.2",
+   "sec": 0.19
+  },
+  "import faster_whisper": {
+   "ok": true,
+   "result": "1.2.1",
+   "sec": 1.44
+  },
+  "import ctranslate2": {
+   "ok": true,
+   "result": "4.9.1",
+   "sec": 0.0
+  },
+  "import onnxruntime": {
+   "ok": true,
+   "result": "1.32.0",
+   "sec": 0.23
+  },
+  "import piper": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.02
+  },
+  "import pynvml": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.01
+  },
+  "import PySide6.QtNetwork": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.13
+  },
+  "import jarvis.assistant": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.44
+  },
+  "import jarvis.app": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.08
+  },
+  "import jarvis.ui.settings": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.02
+  },
+  "import soundcard": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.07
+  },
+  "import jarvis.livetr": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "import jarvis.ui.live": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "import jarvis.remote": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "import jarvis.silero": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "import jarvis.steamtools": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "import jarvis.filetools": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "import jarvis.clips": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "import jarvis.presence": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "import jarvis.dota_gsi": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.06
+  },
+  "import pycaw.pycaw": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.03
+  },
+  "import comtypes": {
+   "ok": true,
+   "result": "1.5.0",
+   "sec": 0.0
+  },
+  "import winrt.windows.media.control": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.08
+  },
+  "import jarvis.ui.hotkeys": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "router": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "hud": {
+   "ok": true,
+   "result": [
+    "core:210x232",
+    "dialog:540x92",
+    "clock:290x112",
+    "cpu:232x122",
+    "gpu:232x150",
+    "ram:232x76",
+    "net:232x106",
+    "disk:232x76",
+    "music:330x98",
+    "chat:330x150",
+    "timers:290x100"
+   ],
+   "sec": 0.22
+  },
+  "audio devices": {
+   "ok": true,
+   "result": {
+    "in": [],
+    "out": []
+   },
+   "sec": 0.0
+  }
+ },
+ "errors": [],
+ "ok": true
+}

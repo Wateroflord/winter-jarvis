@@ -1,0 +1,272 @@
+{
+ "python": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+ "frozen": true,
+ "checks": {
+  "import numpy": {
+   "ok": true,
+   "result": "2.5.5",
+   "sec": 0.13
+  },
+  "import sounddevice": {
+   "ok": true,
+   "result": "0.5.6",
+   "sec": 0.02
+  },
+  "import psutil": {
+   "ok": true,
+   "result": "7.2.2",
+   "sec": 0.01
+  },
+  "import requests": {
+   "ok": true,
+   "result": "2.34.2",
+   "sec": 0.06
+  },
+  "import faster_whisper": {
+   "ok": true,
+   "result": "1.2.1",
+   "sec": 0.59
+  },
+  "import ctranslate2": {
+   "ok": true,
+   "result": "4.9.1",
+   "sec": 0.0
+  },
+  "import onnxruntime": {
+   "ok": true,
+   "result": "1.32.0",
+   "sec": 0.13
+  },
+  "import piper": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.02
+  },
+  "import pynvml": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.01
+  },
+  "import PySide6.QtNetwork": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.01
+  },
+  "import jarvis.assistant": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.03
+  },
+  "import jarvis.app": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.12
+  },
+  "import jarvis.ui.settings": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.01
+  },
+  "import soundcard": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.05
+  },
+  "import jarvis.livetr": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "import jarvis.ui.live": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "import jarvis.remote": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "import jarvis.silero": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "import jarvis.steamtools": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "import jarvis.filetools": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "import jarvis.clips": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "import jarvis.presence": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "import jarvis.dota_gsi": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "import pycaw.pycaw": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.03
+  },
+  "import comtypes": {
+   "ok": true,
+   "result": "1.5.0",
+   "sec": 0.0
+  },
+  "import winrt.windows.media.control": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.53
+  },
+  "import jarvis.ui.hotkeys": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "router": {
+   "ok": true,
+   "result": "ok",
+   "sec": 0.0
+  },
+  "hud": {
+   "ok": true,
+   "result": [
+    "core:210x232",
+    "dialog:540x92",
+    "clock:290x112",
+    "cpu:232x122",
+    "gpu:232x150",
+    "ram:232x76",
+    "net:232x106",
+    "disk:232x76",
+    "music:330x98",
+    "chat:330x150",
+    "timers:290x100"
+   ],
+   "sec": 0.23
+  },
+  "gpu pack files": {
+   "ok": true,
+   "result": [
+    "nvidia_cublas_cu12-12.9.2.10-py3-none-win_amd64.whl",
+    "nvidia_cudnn_cu12-9.28.1.4-py3-none-win_amd64.whl",
+    "nvidia_cuda_runtime_cu12-12.9.79-py3-none-win_amd64.whl"
+   ],
+   "sec": 0.56
+  },
+  "internet: weather": {
+   "ok": true,
+   "result": "Краков: сейчас -8°, ощущается как -13°, ясно, ветер 2 м/с. Завтра от -10° до -3°, пасмурно, осадки 0%. Вторник от -8° до 0°, пасмурно, осадки 0%.",
+   "sec": 0.9
+  },
+  "internet: search": {
+   "ok": true,
+   "result": {
+    "источник": "tavily",
+    "результаты": [
+     "Baldur's Gate 3 Announced by Larian Studios",
+     "Baldur's Gate 3",
+     "Baldur's Gate 3 DLC, Expansions, & Sequel All Get Shocking Update From Larian",
+     "Baldur's Gate 3 reportedly helped Larian Studios make a mind-blowing profit of $260 million in 2023, just 1 year after the RPG dev operated at a financial loss",
+     "Baldur’s Gate 3 review – awe-inspiring D&D rendition is a towering landmark | Games | The Guardian"
+    ]
+   },
+   "sec": 3.06
+  },
+  "internet: engines": {
+   "ok": true,
+   "result": {
+    "ddg": [
+     202,
+     0,
+     0
+    ],
+    "yahoo": [
+     500,
+     0,
+     0
+    ],
+    "bing": [
+     200,
+     7,
+     0
+    ],
+    "mojeek": [
+     403,
+     0,
+     0
+    ]
+   },
+   "sec": 1.58
+  },
+  "internet: read page": {
+   "ok": true,
+   "result": "50°04′ с. ш. 19°57′ в. д.HGЯO Материал из Википедии — свободной энциклопедии У этого термина существуют и другие значения, см. Краков (значения). {{cite web|url=http://www.krakow.pl/samorzad/1116,arty",
+   "sec": 0.35
+  },
+  "internet: news": {
+   "ok": true,
+   "result": "[мир]\n- Spain Election Live Updates: Early Results Show Right-Wing Bloc Ahead (The New York Times)\n- Live updates: Over 90 aftershocks recorded and more expected after 5.0 quake rattles Manhattan Beach (ABC7 Los Angeles)\n- Israel unity government prospect fizzles as Netanyahu-Eisenkot talks end without agreement (AP News)\n[Польша]\n- Prawica wygrywa wybory w Hiszpanii. Są wyniki exit poll (Wiadomości Onet)\n- Przydacz: \"Prezydent Trump potwierdził zobowiązania wynikające z art. 5 NATO\" (Wyborcza.pl)\n- Decyzja sądu ws. protestu pod TK. Jest reakcja Korwin-Piotrowskiej (PolsatNews.pl)\n[Украина]\n- ",
+   "sec": 2.24
+  },
+  "tts: foreign voices": {
+   "ok": true,
+   "result": {
+    "pl": 200,
+    "en": 200,
+    "uk": 200,
+    "de": 200
+   },
+   "sec": 1.0
+  },
+  "tts: silero": {
+   "ok": true,
+   "result": {
+    "секунд звука": 3.8,
+    "установка+синтез, с": 57
+   },
+   "sec": 57.23
+  },
+  "audio: loopback": {
+   "ok": true,
+   "soft_fail": true,
+   "error": "RuntimeError: Error 0x80070490",
+   "sec": 0.01
+  },
+  "audio devices": {
+   "ok": true,
+   "result": {
+    "in": [],
+    "out": []
+   },
+   "sec": 0.0
+  },
+  "tts+stt": {
+   "ok": true,
+   "result": {
+    "text": "Джарвис, открой Steam и поставь таймер на 5 минут.",
+    "stt_sec": 0.48,
+    "tts_sec": 3.04
+   },
+   "sec": 79.85
+  }
+ },
+ "errors": [
+  "audio: loopback: Traceback (most recent call last):\n  File \"jarvis\\selftest.py\", line 29, in check\n    res = fn()\n          ^^^^\n  File \"jarvis\\selftest.py\", line 136, in loopback\n    loopback_frames(stop, got.append)\n  File \"jarvis\\livetr.py\", line 80, in loopback_frames\n    spk = sc.default_speaker()\n          ^^^^^^^^^^^^^^^^^^^^\n  File \"soundcard\\mediafoundation.py\", line 126, in default_speaker\n    return _Speaker(enum.default_device('speaker'))\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"soundcard\\mediafoundation.py\", line 284, in default_device\n    _com.check_error(hr)\n  File \"soundcard\\mediafoundation.py\", line 107, in check_error\n    raise RuntimeError('Error {}'.format(hex(hresult+2**32)))\nRuntimeError: Error 0x80070490\n"
+ ],
+ "ok": true
+}

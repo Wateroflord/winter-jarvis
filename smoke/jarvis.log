@@ -1,0 +1,35 @@
+2026-11-29 22:53:46 INFO MainThread: Джарвис 1.0.34 запускается
+2026-11-29 22:53:46 INFO MainThread: NVML недоступен: NVML Shared Library Not Found
+2026-11-29 22:53:47 INFO remote: удалёнка: выключено
+2026-11-29 22:53:47 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:53:49 INFO loader: piper voice ru_RU-dmitri-medium loaded
+2026-11-29 22:53:50 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:53:53 INFO apps-index: apps index: 174 entries
+2026-11-29 22:53:53 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:53:55 INFO loader: whisper small on cpu (int8) loaded in 3.1s
+2026-11-29 22:53:56 WARNING tts: tts: Error querying device -1
+2026-11-29 22:53:56 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:53:59 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:54:02 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:54:05 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:54:08 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:54:11 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:54:14 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:54:17 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:54:20 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:54:23 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:54:26 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:54:29 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:54:31 INFO brain: heard (2.0s audio, 2.50s): 'Джарвис, сколько сейчас времени?'
+2026-11-29 22:54:31 INFO brain: intent time {}
+2026-11-29 22:54:31 WARNING tts: tts: Error querying device -1
+2026-11-29 22:54:31 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:54:36 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:54:59 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:55:02 INFO MainThread: живой перевод: pc
+2026-11-29 22:55:02 WARNING live-pc: loopback: Error 0x80070490
+2026-11-29 22:55:02 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:55:03 INFO MainThread: живой перевод выключен
+2026-11-29 22:55:05 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:55:08 WARNING mic: mic open failed: Error querying device -1
+2026-11-29 22:55:10 WARNING chat: chat: Мозг не установлен: Настройки → «Мозг» → «Установить Ollama и модель».

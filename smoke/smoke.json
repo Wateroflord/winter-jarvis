@@ -1,0 +1,41 @@
+{
+ "errors": [],
+ "state": "idle",
+ "detail": "Жду «Джарвис»",
+ "widgets_visible": [
+  "core",
+  "dialog",
+  "clock",
+  "cpu",
+  "gpu",
+  "ram",
+  "net",
+  "music",
+  "chat",
+  "timers"
+ ],
+ "mic_error": "Не могу открыть микрофон",
+ "sensors": true,
+ "hotkeys_failed": [],
+ "hotkey_delivered": true,
+ "voice_command": {
+  "heard": "сколько сейчас времени",
+  "reply": "Сейчас 22 часа 54 минуты."
+ },
+ "gui_thread_ok": true,
+ "chat_reply": "Завтра в Кракове **от −5° до +1°**, пасмурно, осадки 10%.\n\n- Утром: туман\n- Вечером: снег\n\nШарф не забудь, герой.",
+ "vision_png_b64": 292552,
+ "game_mode": false,
+ "fullscreen_app": [
+  false,
+  "C:\\Program Files\\WindowsApps\\Microsoft.WindowsTerminal_1.23.20211.0_x64__8wekyb3d8bbwe\\WindowsTerminal.exe"
+ ],
+ "media_ok": true,
+ "media": {},
+ "apps": 174,
+ "stt": [
+  "small",
+  "cpu"
+ ],
+ "tts": "ru_RU-dmitri-medium"
+}

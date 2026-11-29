@@ -1,0 +1,513 @@
+278 INFO: PyInstaller: 6.22.3, contrib hooks: 2026.10
+278 INFO: Python: 3.12.10
+300 INFO: Platform: Windows-2025Server-10.0.26100-SP0
+300 INFO: Python environment: C:\hostedtoolcache\windows\Python\3.12.10\x64
+301 INFO: wrote D:\a\winter-jarvis\winter-jarvis\Jarvis.spec
+212 INFO: Could not import comtypes.gen, trying to create it.
+212 INFO: Created comtypes.gen directory: 'C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\comtypes\gen'
+212 INFO: Writing __init__.py file: 'C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\comtypes\gen\__init__.py'
+214 INFO: Using writeable comtypes cache directory: 'C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\comtypes\gen'
+162 WARNING: Failed to collect submodules for 'piper.train.vits.monotonic_align' because importing 'piper.train.vits.monotonic_align' raised: ModuleNotFoundError: No module named 'torch'
+203 WARNING: Failed to collect submodules for 'onnxruntime.quantization' because importing 'onnxruntime.quantization' raised: ModuleNotFoundError: No module named 'onnx'
+4579 INFO: Module search paths (PYTHONPATH):
+['C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Scripts\\pyinstaller.exe',
+ 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\python312.zip',
+ 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\DLLs',
+ 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib',
+ 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64',
+ 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages',
+ 'D:\\a\\winter-jarvis\\winter-jarvis']
+4892 INFO: Appending 'binaries' from .spec
+4892 INFO: Appending 'datas' from .spec
+4922 INFO: checking Analysis
+4922 INFO: Building Analysis because Analysis-00.toc is non existent
+4922 INFO: Looking for Python shared library...
+4922 INFO: Using Python shared library: C:\hostedtoolcache\windows\Python\3.12.10\x64\python312.dll
+4922 INFO: Running Analysis Analysis-00.toc
+4922 INFO: Target bytecode optimization level: 0
+4922 INFO: Initializing module dependency graph...
+4938 INFO: Initializing module graph hook caches...
+4951 INFO: Analyzing modules for base_library.zip ...
+5548 INFO: Processing standard module hook 'hook-encodings.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+6173 INFO: Processing standard module hook 'hook-math.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+7025 INFO: Processing standard module hook 'hook-pickle.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+7829 INFO: Processing standard module hook 'hook-heapq.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+8300 INFO: Caching module dependency graph...
+8330 INFO: Analyzing D:\a\winter-jarvis\winter-jarvis\main.py
+8399 INFO: Processing standard module hook 'hook-urllib3.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+8542 INFO: Processing pre-safe-import-module hook 'hook-backports.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+8544 INFO: SetuptoolsInfo: initializing cached setuptools info...
+8944 INFO: Setuptools: 'backports' appears to be a full setuptools-vendored copy - creating alias to 'setuptools._vendor.backports'!
+8950 INFO: Processing standard module hook 'hook-setuptools.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+8978 INFO: Processing standard module hook 'hook-platform.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+8979 INFO: Processing pre-safe-import-module hook 'hook-distutils.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+9021 INFO: Processing standard module hook 'hook-sysconfig.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+9031 INFO: Processing pre-safe-import-module hook 'hook-jaraco.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+9031 INFO: Setuptools: 'jaraco' appears to be a full setuptools-vendored copy - creating alias to 'setuptools._vendor.jaraco'!
+9041 INFO: Processing pre-safe-import-module hook 'hook-more_itertools.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+9041 INFO: Setuptools: 'more_itertools' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.more_itertools'!
+9150 INFO: Processing standard module hook 'hook-_osx_support.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+9154 INFO: Processing pre-safe-import-module hook 'hook-typing_extensions.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+9391 INFO: Processing standard module hook 'hook-multiprocessing.util.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+9462 INFO: Processing standard module hook 'hook-xml.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+9658 INFO: Processing standard module hook 'hook-_ctypes.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+9958 INFO: Processing pre-safe-import-module hook 'hook-packaging.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+10313 INFO: Processing standard module hook 'hook-setuptools._vendor.jaraco.text.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+10314 INFO: Processing pre-safe-import-module hook 'hook-importlib_resources.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+10889 INFO: Processing pre-safe-import-module hook 'hook-tomli.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+10890 INFO: Setuptools: 'tomli' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.tomli'!
+11347 INFO: Processing pre-safe-import-module hook 'hook-wheel.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+11347 INFO: Setuptools: 'wheel' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.wheel'!
+11727 INFO: Processing standard module hook 'hook-certifi.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+11778 INFO: Processing standard module hook 'hook-charset_normalizer.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+12243 INFO: Processing standard module hook 'hook-numpy.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+12823 INFO: Processing standard module hook 'hook-webbrowser.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+13561 INFO: Processing standard module hook 'hook-difflib.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+13978 INFO: Processing standard module hook 'hook-psutil.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+14439 INFO: Processing standard module hook 'hook-sounddevice.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+14495 INFO: Processing standard module hook 'hook-onnxruntime.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+14560 INFO: Processing pre-safe-import-module hook 'hook-tensorflow.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\pre_safe_import_module'
+14640 INFO: Processing standard module hook 'hook-PySide6.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+14772 INFO: Processing standard module hook 'hook-shiboken6.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+14903 INFO: Processing standard module hook 'hook-PySide6.QtNetwork.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+20161 INFO: Processing standard module hook 'hook-PySide6.QtCore.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+25119 INFO: Processing standard module hook 'hook-PySide6.QtGui.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+48585 INFO: Processing standard module hook 'hook-soundcard.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\soundcard\\__pyinstaller'
+48684 INFO: Processing standard module hook 'hook-pycparser.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+49657 INFO: Processing standard module hook 'hook-PySide6.QtWidgets.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+53748 INFO: Processing standard module hook 'hook-av.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+54661 INFO: Processing standard module hook 'hook-anyio.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+56603 INFO: Processing standard module hook 'hook-sqlite3.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+58280 INFO: Processing standard module hook 'hook-fsspec.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+59058 INFO: Processing standard module hook 'hook-comtypes.client.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+59323 INFO: Processing standard module hook 'hook-winrt.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\winrt\\__pyinstaller'
+59836 INFO: Processing standard module hook 'hook-PySide6.QtTest.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+60552 INFO: Analyzing hidden import 'comtypes.clear_cache'
+60554 INFO: Analyzing hidden import 'comtypes.git'
+60556 INFO: Analyzing hidden import 'comtypes.logutil'
+60558 INFO: Analyzing hidden import 'comtypes.malloc'
+60560 INFO: Analyzing hidden import 'comtypes.server.automation'
+60562 INFO: Analyzing hidden import 'comtypes.server.connectionpoints'
+60568 INFO: Analyzing hidden import 'comtypes.server.inprocserver'
+60572 INFO: Analyzing hidden import 'comtypes.server.localserver'
+60576 INFO: Analyzing hidden import 'comtypes.server.register'
+60590 INFO: Analyzing hidden import 'comtypes.shelllink'
+60598 INFO: Analyzing hidden import 'comtypes.stream'
+60600 INFO: Analyzing hidden import 'comtypes.test.TestComServer'
+60600 ERROR: Hidden import 'comtypes.test.TestComServer' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.TestDispServer'
+60600 ERROR: Hidden import 'comtypes.test.TestDispServer' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.find_memleak'
+60600 ERROR: Hidden import 'comtypes.test.find_memleak' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.gdi_helper'
+60600 ERROR: Hidden import 'comtypes.test.gdi_helper' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.monikers_helper'
+60600 ERROR: Hidden import 'comtypes.test.monikers_helper' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.runtests'
+60600 ERROR: Hidden import 'comtypes.test.runtests' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.setup'
+60600 ERROR: Hidden import 'comtypes.test.setup' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.test_BSTR'
+60600 ERROR: Hidden import 'comtypes.test.test_BSTR' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.test_DISPPARAMS'
+60600 ERROR: Hidden import 'comtypes.test.test_DISPPARAMS' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.test_GUID'
+60600 ERROR: Hidden import 'comtypes.test.test_GUID' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.test_QueryService'
+60600 ERROR: Hidden import 'comtypes.test.test_QueryService' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.test_agilent'
+60600 ERROR: Hidden import 'comtypes.test.test_agilent' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.test_avmc'
+60600 ERROR: Hidden import 'comtypes.test.test_avmc' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.test_basic'
+60600 ERROR: Hidden import 'comtypes.test.test_basic' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.test_bctx'
+60600 ERROR: Hidden import 'comtypes.test.test_bctx' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.test_casesensitivity'
+60600 ERROR: Hidden import 'comtypes.test.test_casesensitivity' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.test_classfactory'
+60600 ERROR: Hidden import 'comtypes.test.test_classfactory' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.test_clear_cache'
+60600 ERROR: Hidden import 'comtypes.test.test_clear_cache' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.test_client'
+60600 ERROR: Hidden import 'comtypes.test.test_client' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.test_client_dynamic'
+60600 ERROR: Hidden import 'comtypes.test.test_client_dynamic' not found
+60600 INFO: Analyzing hidden import 'comtypes.test.test_client_regenerate_modules'
+60602 ERROR: Hidden import 'comtypes.test.test_client_regenerate_modules' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_collections'
+60602 ERROR: Hidden import 'comtypes.test.test_collections' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_comobject'
+60602 ERROR: Hidden import 'comtypes.test.test_comobject' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_compatibility_tlbparser_VT_I1_assignment'
+60602 ERROR: Hidden import 'comtypes.test.test_compatibility_tlbparser_VT_I1_assignment' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_comserver'
+60602 ERROR: Hidden import 'comtypes.test.test_comserver' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_connectionpoints'
+60602 ERROR: Hidden import 'comtypes.test.test_connectionpoints' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_cpp_safearray'
+60602 ERROR: Hidden import 'comtypes.test.test_cpp_safearray' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_createwrappers'
+60602 ERROR: Hidden import 'comtypes.test.test_createwrappers' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_dict'
+60602 ERROR: Hidden import 'comtypes.test.test_dict' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_dispifc_records'
+60602 ERROR: Hidden import 'comtypes.test.test_dispifc_records' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_dispifc_safearrays'
+60602 ERROR: Hidden import 'comtypes.test.test_dispifc_safearrays' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_dispinterface'
+60602 ERROR: Hidden import 'comtypes.test.test_dispinterface' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_dyndispatch'
+60602 ERROR: Hidden import 'comtypes.test.test_dyndispatch' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_errorinfo'
+60602 ERROR: Hidden import 'comtypes.test.test_errorinfo' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_eventinterface'
+60602 ERROR: Hidden import 'comtypes.test.test_eventinterface' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_excel'
+60602 ERROR: Hidden import 'comtypes.test.test_excel' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_findgendir'
+60602 ERROR: Hidden import 'comtypes.test.test_findgendir' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_fixed_point_marshaling'
+60602 ERROR: Hidden import 'comtypes.test.test_fixed_point_marshaling' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_fixed_point_numbers'
+60602 ERROR: Hidden import 'comtypes.test.test_fixed_point_numbers' not found
+60602 INFO: Analyzing hidden import 'comtypes.test.test_getactiveobj'
+60604 ERROR: Hidden import 'comtypes.test.test_getactiveobj' not found
+60604 INFO: Analyzing hidden import 'comtypes.test.test_git'
+60604 ERROR: Hidden import 'comtypes.test.test_git' not found
+60604 INFO: Analyzing hidden import 'comtypes.test.test_hresult'
+60604 ERROR: Hidden import 'comtypes.test.test_hresult' not found
+60604 INFO: Analyzing hidden import 'comtypes.test.test_ienum'
+60604 ERROR: Hidden import 'comtypes.test.test_ienum' not found
+60604 INFO: Analyzing hidden import 'comtypes.test.test_imfattributes'
+60604 ERROR: Hidden import 'comtypes.test.test_imfattributes' not found
+60604 INFO: Analyzing hidden import 'comtypes.test.test_inout_args'
+60604 ERROR: Hidden import 'comtypes.test.test_inout_args' not found
+60604 INFO: Analyzing hidden import 'comtypes.test.test_logutil'
+60604 ERROR: Hidden import 'comtypes.test.test_logutil' not found
+60604 INFO: Analyzing hidden import 'comtypes.test.test_malloc'
+60604 ERROR: Hidden import 'comtypes.test.test_malloc' not found
+60604 INFO: Analyzing hidden import 'comtypes.test.test_messageloop'
+60604 ERROR: Hidden import 'comtypes.test.test_messageloop' not found
+60604 INFO: Analyzing hidden import 'comtypes.test.test_midl_safearray_create'
+60604 ERROR: Hidden import 'comtypes.test.test_midl_safearray_create' not found
+60604 INFO: Analyzing hidden import 'comtypes.test.test_moniker'
+60604 ERROR: Hidden import 'comtypes.test.test_moniker' not found
+60604 INFO: Analyzing hidden import 'comtypes.test.test_msscript'
+60604 ERROR: Hidden import 'comtypes.test.test_msscript' not found
+60604 INFO: Analyzing hidden import 'comtypes.test.test_npsupport'
+60604 ERROR: Hidden import 'comtypes.test.test_npsupport' not found
+60604 INFO: Analyzing hidden import 'comtypes.test.test_outparam'
+60604 ERROR: Hidden import 'comtypes.test.test_outparam' not found
+60604 INFO: Analyzing hidden import 'comtypes.test.test_packing'
+60604 ERROR: Hidden import 'comtypes.test.test_packing' not found
+60604 INFO: Analyzing hidden import 'comtypes.test.test_persist'
+60604 ERROR: Hidden import 'comtypes.test.test_persist' not found
+60606 INFO: Analyzing hidden import 'comtypes.test.test_pump_events'
+60606 ERROR: Hidden import 'comtypes.test.test_pump_events' not found
+60606 INFO: Analyzing hidden import 'comtypes.test.test_puredispatch'
+60606 ERROR: Hidden import 'comtypes.test.test_puredispatch' not found
+60606 INFO: Analyzing hidden import 'comtypes.test.test_record_safearray_bstr'
+60606 ERROR: Hidden import 'comtypes.test.test_record_safearray_bstr' not found
+60606 INFO: Analyzing hidden import 'comtypes.test.test_record_safearray_value'
+60606 ERROR: Hidden import 'comtypes.test.test_record_safearray_value' not found
+60606 INFO: Analyzing hidden import 'comtypes.test.test_recordinfo'
+60606 ERROR: Hidden import 'comtypes.test.test_recordinfo' not found
+60606 INFO: Analyzing hidden import 'comtypes.test.test_rot'
+60606 ERROR: Hidden import 'comtypes.test.test_rot' not found
+60606 INFO: Analyzing hidden import 'comtypes.test.test_safearray'
+60606 ERROR: Hidden import 'comtypes.test.test_safearray' not found
+60606 INFO: Analyzing hidden import 'comtypes.test.test_sapi'
+60606 ERROR: Hidden import 'comtypes.test.test_sapi' not found
+60606 INFO: Analyzing hidden import 'comtypes.test.test_server'
+60606 ERROR: Hidden import 'comtypes.test.test_server' not found
+60606 INFO: Analyzing hidden import 'comtypes.test.test_server_automation'
+60606 ERROR: Hidden import 'comtypes.test.test_server_automation' not found
+60606 INFO: Analyzing hidden import 'comtypes.test.test_server_register'
+60606 ERROR: Hidden import 'comtypes.test.test_server_register' not found
+60606 INFO: Analyzing hidden import 'comtypes.test.test_shelllink'
+60606 ERROR: Hidden import 'comtypes.test.test_shelllink' not found
+60606 INFO: Analyzing hidden import 'comtypes.test.test_showevents'
+60606 ERROR: Hidden import 'comtypes.test.test_showevents' not found
+60606 INFO: Analyzing hidden import 'comtypes.test.test_storage'
+60606 ERROR: Hidden import 'comtypes.test.test_storage' not found
+60606 INFO: Analyzing hidden import 'comtypes.test.test_stream'
+60606 ERROR: Hidden import 'comtypes.test.test_stream' not found
+60606 INFO: Analyzing hidden import 'comtypes.test.test_string_safearray_inside_variant'
+60606 ERROR: Hidden import 'comtypes.test.test_string_safearray_inside_variant' not found
+60606 INFO: Analyzing hidden import 'comtypes.test.test_subinterface'
+60606 ERROR: Hidden import 'comtypes.test.test_subinterface' not found
+60606 INFO: Analyzing hidden import 'comtypes.test.test_typeannotator'
+60606 ERROR: Hidden import 'comtypes.test.test_typeannotator' not found
+60608 INFO: Analyzing hidden import 'comtypes.test.test_typeinfo'
+60608 ERROR: Hidden import 'comtypes.test.test_typeinfo' not found
+60608 INFO: Analyzing hidden import 'comtypes.test.test_typeinfo_create'
+60608 ERROR: Hidden import 'comtypes.test.test_typeinfo_create' not found
+60608 INFO: Analyzing hidden import 'comtypes.test.test_urlhistory'
+60608 ERROR: Hidden import 'comtypes.test.test_urlhistory' not found
+60608 INFO: Analyzing hidden import 'comtypes.test.test_util'
+60608 ERROR: Hidden import 'comtypes.test.test_util' not found
+60608 INFO: Analyzing hidden import 'comtypes.test.test_variant'
+60608 ERROR: Hidden import 'comtypes.test.test_variant' not found
+60608 INFO: Analyzing hidden import 'comtypes.test.test_variant_error'
+60608 ERROR: Hidden import 'comtypes.test.test_variant_error' not found
+60608 INFO: Analyzing hidden import 'comtypes.test.test_variant_outparam'
+60608 ERROR: Hidden import 'comtypes.test.test_variant_outparam' not found
+60608 INFO: Analyzing hidden import 'comtypes.test.test_viewobject'
+60608 ERROR: Hidden import 'comtypes.test.test_viewobject' not found
+60608 INFO: Analyzing hidden import 'comtypes.test.test_w_getopt'
+60608 ERROR: Hidden import 'comtypes.test.test_w_getopt' not found
+60608 INFO: Analyzing hidden import 'comtypes.test.test_win32com_interop'
+60608 ERROR: Hidden import 'comtypes.test.test_win32com_interop' not found
+60608 INFO: Analyzing hidden import 'comtypes.test.test_word'
+60608 ERROR: Hidden import 'comtypes.test.test_word' not found
+60608 INFO: Analyzing hidden import 'comtypes.test.time_structs_helper'
+60608 ERROR: Hidden import 'comtypes.test.time_structs_helper' not found
+60608 INFO: Analyzing hidden import 'comtypes.util'
+60612 INFO: Analyzing hidden import 'comtypes.viewobject'
+60618 INFO: Analyzing hidden import 'faster_whisper.assets'
+60618 INFO: Analyzing hidden import 'ctranslate2.converters'
+60868 INFO: Analyzing hidden import 'ctranslate2.converters.eole_ct2'
+60874 INFO: Analyzing hidden import 'piper.__main__'
+60921 INFO: Analyzing hidden import 'piper.download_voices'
+60923 INFO: Analyzing hidden import 'piper.http_server'
+60931 INFO: Analyzing hidden import 'piper.train.__main__'
+60931 ERROR: Hidden import 'piper.train.__main__' not found
+60931 INFO: Analyzing hidden import 'piper.train.export_generator'
+60931 ERROR: Hidden import 'piper.train.export_generator' not found
+60931 INFO: Analyzing hidden import 'piper.train.export_onnx'
+60931 ERROR: Hidden import 'piper.train.export_onnx' not found
+60931 INFO: Analyzing hidden import 'piper.train.infer_torch'
+60931 ERROR: Hidden import 'piper.train.infer_torch' not found
+60931 INFO: Analyzing hidden import 'piper.train.vits'
+60931 ERROR: Hidden import 'piper.train.vits' not found
+60931 INFO: Analyzing hidden import 'piper.train.vits.attentions'
+60931 ERROR: Hidden import 'piper.train.vits.attentions' not found
+60931 INFO: Analyzing hidden import 'piper.train.vits.commons'
+60931 ERROR: Hidden import 'piper.train.vits.commons' not found
+60931 INFO: Analyzing hidden import 'piper.train.vits.config'
+60931 ERROR: Hidden import 'piper.train.vits.config' not found
+60931 INFO: Analyzing hidden import 'piper.train.vits.dataset'
+60931 ERROR: Hidden import 'piper.train.vits.dataset' not found
+60931 INFO: Analyzing hidden import 'piper.train.vits.lightning'
+60931 ERROR: Hidden import 'piper.train.vits.lightning' not found
+60931 INFO: Analyzing hidden import 'piper.train.vits.losses'
+60931 ERROR: Hidden import 'piper.train.vits.losses' not found
+60931 INFO: Analyzing hidden import 'piper.train.vits.mel_processing'
+60931 ERROR: Hidden import 'piper.train.vits.mel_processing' not found
+60931 INFO: Analyzing hidden import 'piper.train.vits.models'
+60931 ERROR: Hidden import 'piper.train.vits.models' not found
+60931 INFO: Analyzing hidden import 'piper.train.vits.modules'
+60931 ERROR: Hidden import 'piper.train.vits.modules' not found
+60931 INFO: Analyzing hidden import 'piper.train.vits.mos'
+60931 ERROR: Hidden import 'piper.train.vits.mos' not found
+60931 INFO: Analyzing hidden import 'piper.train.vits.transforms'
+60931 ERROR: Hidden import 'piper.train.vits.transforms' not found
+60931 INFO: Analyzing hidden import 'piper.train.vits.utils'
+60931 ERROR: Hidden import 'piper.train.vits.utils' not found
+60931 INFO: Analyzing hidden import 'onnxruntime.capi.convert_npz_to_onnx_adapter'
+60933 INFO: Analyzing hidden import 'onnxruntime.datasets'
+60933 INFO: Analyzing hidden import 'onnxruntime.tools'
+60937 INFO: Analyzing hidden import 'onnxruntime.tools.check_onnx_model_mobile_usability'
+60963 INFO: Analyzing hidden import 'onnxruntime.tools.convert_onnx_models_to_ort'
+60991 INFO: Analyzing hidden import 'onnxruntime.tools.fpa_intb_tune'
+60999 INFO: Analyzing hidden import 'onnxruntime.tools.make_dynamic_shape_fixed'
+61001 INFO: Analyzing hidden import 'onnxruntime.tools.offline_tuning'
+61006 INFO: Analyzing hidden import 'onnxruntime.tools.onnx_randomizer'
+61008 INFO: Analyzing hidden import 'onnxruntime.tools.onnxruntime_test'
+61018 INFO: Analyzing hidden import 'onnxruntime.tools.optimize_onnx_model'
+61020 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py'
+61020 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs'
+61020 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.ArgType'
+61022 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.ArgTypeAndIndex'
+61048 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.Attribute'
+61056 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.AttributeType'
+61058 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.Checkpoint'
+61060 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.DeprecatedKernelCreateInfos'
+61064 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.DeprecatedNodeIndexAndKernelDefHash'
+61066 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.DeprecatedSessionState'
+61068 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.DeprecatedSubGraphSessionState'
+61072 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.Dimension'
+61074 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.DimensionValue'
+61076 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.DimensionValueType'
+61076 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.EdgeEnd'
+61078 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.FloatProperty'
+61080 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.Graph'
+61088 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.InferenceSession'
+61089 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.IntProperty'
+61091 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.KernelTypeStrArgsEntry'
+61095 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.KernelTypeStrResolver'
+61097 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.MapType'
+61099 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.Model'
+61106 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.ModuleState'
+61110 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.Node'
+61118 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.NodeEdge'
+61121 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.NodeType'
+61121 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.NodesToOptimizeIndices'
+61125 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.OpIdKernelTypeStrArgsEntry'
+61127 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.OperatorSetId'
+61129 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.OptimizerGroup'
+61133 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.ParameterOptimizerState'
+61135 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.PropertyBag'
+61139 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.RuntimeOptimizationRecord'
+61143 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.RuntimeOptimizationRecordContainerEntry'
+61145 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.RuntimeOptimizations'
+61147 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.SequenceType'
+61149 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.Shape'
+61151 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.SparseTensor'
+61155 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.StringProperty'
+61157 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.StringStringEntry'
+61159 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.Tensor'
+61165 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.TensorDataType'
+61165 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.TensorTypeAndShape'
+61167 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.TypeInfo'
+61169 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.TypeInfoValue'
+61171 INFO: Analyzing hidden import 'onnxruntime.tools.ort_format_model.ort_flatbuffers_py.fbs.ValueInfo'
+61173 INFO: Analyzing hidden import 'onnxruntime.tools.pytorch_export_contrib_ops'
+61177 INFO: Analyzing hidden import 'onnxruntime.tools.qdq_helpers'
+61177 INFO: Analyzing hidden import 'onnxruntime.tools.qdq_helpers.optimize_qdq_model'
+61177 INFO: Analyzing hidden import 'onnxruntime.tools.reduced_build_config_parser'
+61182 INFO: Analyzing hidden import 'onnxruntime.tools.remove_initializer_from_input'
+61183 INFO: Analyzing hidden import 'onnxruntime.tools.symbolic_shape_infer'
+61311 INFO: Analyzing hidden import 'onnxruntime.tools.update_onnx_opset'
+61313 INFO: Analyzing hidden import 'onnxruntime.transformers.affinity_helper'
+61315 INFO: Analyzing hidden import 'onnxruntime.transformers.benchmark'
+61331 INFO: Analyzing hidden import 'onnxruntime.transformers.benchmark_helper'
+61345 INFO: Analyzing hidden import 'onnxruntime.transformers.bert_perf_test'
+61357 INFO: Analyzing hidden import 'onnxruntime.transformers.bert_test_data'
+61367 INFO: Analyzing hidden import 'onnxruntime.transformers.compare_bert_results'
+61373 INFO: Analyzing hidden import 'onnxruntime.transformers.constants'
+61373 INFO: Analyzing hidden import 'onnxruntime.transformers.convert_generation'
+61512 INFO: Analyzing hidden import 'onnxruntime.transformers.convert_tf_models_to_pytorch'
+61518 INFO: Analyzing hidden import 'onnxruntime.transformers.convert_to_packing_mode'
+61528 INFO: Analyzing hidden import 'onnxruntime.transformers.dynamo_onnx_helper'
+61532 INFO: Analyzing hidden import 'onnxruntime.transformers.float16'
+61546 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_attention'
+61571 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_attention_clip'
+61577 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_attention_sam2'
+61587 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_attention_unet'
+61613 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_attention_vae'
+61619 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_bart_attention'
+61629 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_base'
+61633 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_bias_add'
+61635 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_biasgelu'
+61637 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_biassplitgelu'
+61639 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_conformer_attention'
+61644 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_constant_fold'
+61648 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_embedlayer'
+61664 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_fastgelu'
+61672 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_gelu'
+61679 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_gelu_approximation'
+61679 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_gemmfastgelu'
+61682 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_gpt_attention'
+61692 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_gpt_attention_megatron'
+61698 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_gpt_attention_no_past'
+61704 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_group_norm'
+61708 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_layernorm'
+61718 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_mha_dit'
+61726 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_mha_mmdit'
+61736 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_nhwc_conv'
+61740 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_options'
+61744 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_qordered_attention'
+61753 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_qordered_gelu'
+61755 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_qordered_layernorm'
+61758 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_qordered_matmul'
+61762 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_quickgelu'
+61764 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_reshape'
+61768 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_rotary_attention'
+61805 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_shape'
+61807 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_simplified_layernorm'
+61810 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_skip_group_norm'
+61815 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_skiplayernorm'
+61822 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_transpose'
+61828 INFO: Analyzing hidden import 'onnxruntime.transformers.fusion_utils'
+61838 INFO: Analyzing hidden import 'onnxruntime.transformers.huggingface_models'
+61840 INFO: Analyzing hidden import 'onnxruntime.transformers.import_utils'
+61840 INFO: Analyzing hidden import 'onnxruntime.transformers.io_binding_helper'
+61858 INFO: Analyzing hidden import 'onnxruntime.transformers.large_model_exporter'
+61870 INFO: Analyzing hidden import 'onnxruntime.transformers.metrics'
+61898 INFO: Analyzing hidden import 'onnxruntime.transformers.onnx_exporter'
+61913 INFO: Analyzing hidden import 'onnxruntime.transformers.onnx_model'
+61953 INFO: Analyzing hidden import 'onnxruntime.transformers.onnx_model_bart'
+61957 INFO: Analyzing hidden import 'onnxruntime.transformers.onnx_model_bert'
+61971 INFO: Analyzing hidden import 'onnxruntime.transformers.onnx_model_bert_keras'
+61981 INFO: Analyzing hidden import 'onnxruntime.transformers.onnx_model_bert_tf'
+61995 INFO: Analyzing hidden import 'onnxruntime.transformers.onnx_model_clip'
+61997 INFO: Analyzing hidden import 'onnxruntime.transformers.onnx_model_conformer'
+61997 INFO: Analyzing hidden import 'onnxruntime.transformers.onnx_model_gpt2'
+62001 INFO: Analyzing hidden import 'onnxruntime.transformers.onnx_model_mmdit'
+62008 INFO: Analyzing hidden import 'onnxruntime.transformers.onnx_model_phi'
+62030 INFO: Analyzing hidden import 'onnxruntime.transformers.onnx_model_sam2'
+62034 INFO: Analyzing hidden import 'onnxruntime.transformers.onnx_model_t5'
+62052 INFO: Analyzing hidden import 'onnxruntime.transformers.onnx_model_tnlr'
+62058 INFO: Analyzing hidden import 'onnxruntime.transformers.onnx_model_unet'
+62064 INFO: Analyzing hidden import 'onnxruntime.transformers.onnx_model_vae'
+62066 INFO: Analyzing hidden import 'onnxruntime.transformers.onnx_utils'
+62066 INFO: Analyzing hidden import 'onnxruntime.transformers.optimizer'
+62078 INFO: Analyzing hidden import 'onnxruntime.transformers.past_helper'
+62082 INFO: Analyzing hidden import 'onnxruntime.transformers.profile_result_processor'
+62090 INFO: Analyzing hidden import 'onnxruntime.transformers.profiler'
+62098 INFO: Analyzing hidden import 'onnxruntime.transformers.quantize_helper'
+62486 INFO: Analyzing hidden import 'onnxruntime.transformers.shape_infer_helper'
+62490 INFO: Analyzing hidden import 'onnxruntime.transformers.shape_optimizer'
+62500 INFO: Analyzing hidden import 'onnxruntime.transformers.torch_onnx_export_helper'
+62500 INFO: Analyzing hidden import 'winrt.__pyinstaller'
+62502 INFO: Analyzing hidden import 'winrt.__pyinstaller.hook-winrt'
+62502 INFO: Analyzing hidden import 'winrt.system.hresult'
+62504 INFO: Analyzing hidden import 'pycaw.callbacks'
+62508 INFO: Analyzing hidden import 'pycaw.magic'
+62521 INFO: Analyzing hidden import 'soundcard.__pyinstaller'
+62522 INFO: Analyzing hidden import 'soundcard.__pyinstaller.conftest'
+62535 INFO: Processing pre-safe-import-module hook 'hook-importlib_metadata.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+62535 INFO: Setuptools: 'importlib_metadata' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.importlib_metadata'!
+62553 INFO: Processing standard module hook 'hook-setuptools._vendor.importlib_metadata.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+62569 INFO: Processing pre-safe-import-module hook 'hook-zipp.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+62569 INFO: Setuptools: 'zipp' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.zipp'!
+62593 INFO: Processing standard module hook 'hook-win32ctypes.core.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+63536 INFO: Analyzing hidden import 'soundcard.__pyinstaller.hook-soundcard'
+63536 INFO: Analyzing hidden import 'soundcard.__pyinstaller.test_soundcard'
+63536 INFO: Processing module hooks (post-graph stage)...
+64036 WARNING: Hidden import "pycparser.lextab" not found!
+64036 WARNING: Hidden import "pycparser.yacctab" not found!
+64227 INFO: Performing binary vs. data reclassification (1083 entries)
+64304 INFO: Looking for ctypes DLLs
+64488 WARNING: Library nvcuda.dll required via ctypes not found
+64529 INFO: Analyzing run-time hooks ...
+64537 INFO: Including run-time hook 'pyi_rth_inspect.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+64539 INFO: Including run-time hook 'pyi_rth_pkgutil.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+64541 INFO: Including run-time hook 'pyi_rth_multiprocessing.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+64543 INFO: Including run-time hook 'pyi_rth_setuptools.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+64545 INFO: Including run-time hook 'pyi_rth_pyside6.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+64547 INFO: Processing pre-find-module-path hook 'hook-_pyi_rth_utils.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks\\pre_find_module_path'
+64547 INFO: Processing standard module hook 'hook-_pyi_rth_utils.py' from 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PyInstaller\\hooks'
+64593 INFO: Creating base_library.zip...
+64611 INFO: Looking for dynamic libraries
+2252 INFO: HTTP Request: GET https://huggingface.co/api/agent-harnesses "HTTP/1.1 200 OK"
+67220 INFO: Extra DLL search directories (AddDllDirectory): ['C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\shiboken6', 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\numpy.libs', 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\ctranslate2', 'C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\av.libs']
+67220 INFO: Extra DLL search directories (PATH): ['C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\Lib\\site-packages\\PySide6']
+70014 INFO: Warnings written to D:\a\winter-jarvis\winter-jarvis\build\Jarvis\warn-Jarvis.txt
+70137 INFO: Graph cross-reference written to D:\a\winter-jarvis\winter-jarvis\build\Jarvis\xref-Jarvis.html
+70208 INFO: checking PYZ
+70208 INFO: Building PYZ because PYZ-00.toc is non existent
+70208 INFO: Building PYZ (ZlibArchive) D:\a\winter-jarvis\winter-jarvis\build\Jarvis\PYZ-00.pyz
+71340 INFO: Building PYZ (ZlibArchive) D:\a\winter-jarvis\winter-jarvis\build\Jarvis\PYZ-00.pyz completed successfully.
+71377 INFO: checking PKG
+71377 INFO: Building PKG because PKG-00.toc is non existent
+71377 INFO: Building PKG (CArchive) Jarvis.pkg
+71395 INFO: Building PKG (CArchive) Jarvis.pkg completed successfully.
+71397 INFO: Bootloader C:\hostedtoolcache\windows\Python\3.12.10\x64\Lib\site-packages\PyInstaller\bootloader\Windows-64bit-intel\runw.exe
+71397 INFO: checking EXE
+71397 INFO: Building EXE because EXE-00.toc is non existent
+71397 INFO: Building EXE from EXE-00.toc
+71397 INFO: Copying bootloader EXE to D:\a\winter-jarvis\winter-jarvis\build\Jarvis\Jarvis.exe
+71399 INFO: Copying icon to EXE
+71399 INFO: Copying 0 resources to EXE
+71399 INFO: Embedding manifest in EXE
+71401 INFO: Appending PKG archive to EXE
+71407 INFO: Fixing EXE headers
+71478 INFO: Building EXE from EXE-00.toc completed successfully.
+71488 INFO: checking COLLECT
+71488 INFO: Building COLLECT because COLLECT-00.toc is non existent
+71488 INFO: Building COLLECT COLLECT-00.toc
+72241 INFO: Building COLLECT COLLECT-00.toc completed successfully.
+72262 INFO: Build complete! The results are available in: D:\a\winter-jarvis\winter-jarvis\dist
