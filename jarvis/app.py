@@ -101,6 +101,10 @@ class App(QObject):
         from .remote import Remote
         self.remote = Remote(self.cfg, self.assistant.remote_command)
         self.remote.start()
+        from .clips import ClipRecorder
+        self.clips = ClipRecorder(self.cfg)
+        if self.cfg.get("f_clips") and IS_WINDOWS and "--smoke" not in sys.argv:
+            self.clips.start()
         self._live = None
         if winapi.is_frozen() and "--smoke" not in sys.argv:
             try:
@@ -114,8 +118,17 @@ class App(QObject):
             QTimer.singleShot(1500, self.show_welcome)
 
     def _on_cfg(self, key, _value):
-        if key.startswith("hotkey_") or key == "f_dictate":
+        if key.startswith("hotkey_") or key in ("f_dictate", "f_clips"):
             self.register_hotkeys()
+        if key == "f_clips" and getattr(self, "clips", None):
+            if self.cfg.get("f_clips"):
+                self.clips.start()
+            else:
+                self.clips.stop()
+        if key in ("clips_seconds", "clips_fps", "clips_audio", "clips_monitor") and self.cfg.get("f_clips") \
+                and getattr(self, "clips", None):
+            import threading
+            threading.Thread(target=self.clips.restart, daemon=True).start()
         if key == "f_remote" and getattr(self, "remote", None):
             self.remote.poke()
 
@@ -125,7 +138,8 @@ class App(QObject):
                                    "edit": self.cfg.get("hotkey_edit"), "mute": self.cfg.get("hotkey_mute"),
                                    "chat": self.cfg.get("hotkey_chat"), "ptt": self.cfg.get("hotkey_ptt"),
                                    "dictate": self.cfg.get("hotkey_dictate") if self.cfg.get("f_dictate", True) else "",
-                                   "live": self.cfg.get("hotkey_live")})
+                                   "live": self.cfg.get("hotkey_live"),
+                                   "clip": self.cfg.get("hotkey_clip") if self.cfg.get("f_clips") else ""})
 
     def on_hotkey(self, name):
         if name == "listen":
@@ -145,6 +159,8 @@ class App(QObject):
             self.set_live(not (self._live is not None and self._live.isVisible()))
         elif name == "dictate":
             self.assistant.dictate_start(winapi.parse_hotkey(self.cfg.get("hotkey_dictate"))[1])
+        elif name == "clip":
+            self.save_clip()
 
     # --- окна -----------------------------------------------------------------------------------
     def show_settings(self, tab=None):
@@ -200,11 +216,40 @@ class App(QObject):
             self.show_chat()
         elif kind == "notify" and self.tray:
             self.tray.notify(str(payload))
+        elif kind == "clip":
+            self.save_clip((payload or {}).get("chat", None))
         elif kind == "resume_brain":
             self.job("llm_pull").start()
         elif kind == "listening":
             on, delay = payload
             QTimer.singleShot(int(delay * 1000), lambda: self.assistant.set_listening(on, speak=False))
+
+    def save_clip(self, chat_id=None):
+        """Сохранить последние секунды экрана и (если включено) кинуть в Winter Chat. Работает в фоне."""
+        import threading
+
+        from .clips import send_clip
+
+        def work():
+            note = self.assistant.gui_action.emit
+            try:
+                path = self.clips.save()
+            except Exception as e:  # noqa: BLE001
+                note("notify", f"Клип не сохранился: {e}")
+                return
+            if not self.cfg.get("clips_send") and chat_id is None:
+                note("notify", f"Клип сохранён: Видео → Jarvis Clips → {path.name}")
+                return
+            note("notify", "Клип сохранён, отправляю в Winter Chat…")
+            try:
+                target = (self.cfg.get("clips_chat_id") or "") if chat_id is None else chat_id
+                where = send_clip(path, target)
+                name = self.cfg.get("clips_chat_name") if chat_id is None else ""
+                note("notify", f"Клип отправлен {('в «' + name + '»') if name else where}")
+            except Exception as e:  # noqa: BLE001
+                note("notify", f"Клип сохранён в Видео → Jarvis Clips, но не отправился: {e}")
+
+        threading.Thread(target=work, name="clip-save", daemon=True).start()
 
     def set_live(self, on: bool, source: str = ""):
         """Окно перевода в реальном времени: включить/выключить (выключенное ничего не грузит)."""

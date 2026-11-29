@@ -81,6 +81,16 @@ DEFAULTS = {
     "live_region": [],                # [x, y, w, h] — часть экрана; пусто — весь экран
     "live_geo": [],                   # положение и размер окна перевода
     "hotkey_live": "Ctrl+Alt+T",
+    # Клипы из игр: последние N секунд экрана и звука по горячей клавише
+    "f_clips": False,                 # запись в фоне (кольцевой буфер) — выключено, пока не включишь
+    "clips_seconds": 30,              # 15 / 30 / 60 / 120
+    "clips_fps": 60,
+    "clips_audio": True,              # звук ПК (что играет в колонках/наушниках)
+    "clips_monitor": 0,               # какой монитор писать (0 — основной)
+    "clips_send": True,               # сразу кидать в Winter Chat
+    "clips_chat_id": "",              # куда (пусто — личная группа «Джарвис»)
+    "clips_chat_name": "",
+    "hotkey_clip": "Ctrl+Alt+R",
     # Голос Silero (живее, ставится отдельно)
     "tts_engine": "piper",            # piper / silero
     "silero_speaker": "aidar",

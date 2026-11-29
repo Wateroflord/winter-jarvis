@@ -625,6 +625,11 @@ class Assistant(QObject):
         if it and it.name == "screenshot" or re.search(r"(скинь|пришли|кинь|покажи|скрин)\w*.*(экран|скрин)", text.lower()):
             png = self.grab_screen()
             return ("Скриншот экрана." if png else "Не получилось сделать скриншот."), (base64.b64decode(png) if png else None)
+        if it and it.name == "clip":
+            if not self.cfg.get("f_clips"):
+                return "Клипы выключены — включи на ПК: настройки Джарвиса → «Возможности» → «Клипы из игр».", None
+            self.gui_action.emit("clip", {"chat": ""})  # "" — в личную группу «Джарвис»
+            return "Сохраняю последние секунды — клип придёт сюда.", None
         if self.pending_power:
             action, deadline = self.pending_power
             yn = yes_no(text)
@@ -956,6 +961,11 @@ class Assistant(QObject):
             self.reply(f"Сегодня {WEEKDAYS[d.weekday()]}, {d.day} {MONTHS[d.month - 1]}.", followup=False)
         elif n == "screenshot":
             self.gui_action.emit("screenshot", {})
+        elif n == "clip":
+            if not self.cfg.get("f_clips"):
+                self.reply("Клипы выключены. Включи их в настройках: «Возможности» → «Клипы из игр».", followup=False)
+            else:
+                self.gui_action.emit("clip", {})
         elif n == "lock":
             self.reply("Блокирую.", followup=False)
             threading.Timer(1.0, winapi.power, args=("lock",)).start()

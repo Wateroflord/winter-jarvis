@@ -36,7 +36,7 @@ def run(argv):
 
     mods = ["numpy", "sounddevice", "psutil", "requests", "faster_whisper", "ctranslate2", "onnxruntime", "piper",
             "pynvml", "PySide6.QtNetwork", "jarvis.assistant", "jarvis.app", "jarvis.ui.settings", "soundcard",
-            "jarvis.livetr", "jarvis.ui.live", "jarvis.remote", "jarvis.silero", "jarvis.steamtools", "jarvis.filetools"]
+            "jarvis.livetr", "jarvis.ui.live", "jarvis.remote", "jarvis.silero", "jarvis.steamtools", "jarvis.filetools", "jarvis.clips"]
     if sys.platform == "win32":
         mods += ["pycaw.pycaw", "comtypes", "winrt.windows.media.control", "jarvis.ui.hotkeys"]
     for m in mods:

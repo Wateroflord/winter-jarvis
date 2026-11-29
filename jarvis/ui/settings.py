@@ -210,6 +210,7 @@ class SettingsDialog(QDialog):
                            ("hotkey_chat", "Чат с Джарвисом"), ("hotkey_ptt", "Держать — говорить в чат"),
                            ("hotkey_dictate", "Держать — диктовка в любое окно"),
                            ("hotkey_live", "Перевод в реальном времени"),
+                           ("hotkey_clip", "Клип: сохранить последние секунды"),
                            ("hotkey_hud", "Показать / скрыть HUD"), ("hotkey_edit", "Настроить HUD")):
             e = QLineEdit(self.cfg.get(key))
             e.setPlaceholderText("например Ctrl+Alt+J")
@@ -769,12 +770,99 @@ class SettingsDialog(QDialog):
         gv2.addWidget(rc)
         gv2.addWidget(self.remote_lbl)
         v.addWidget(g2)
+        v.addWidget(self._clips_box())
         v.addStretch(1)
         t = QTimer(w)
         t.timeout.connect(lambda: self.remote_lbl.setText("Состояние: " + (getattr(self.ctx, "remote", None).status
                                                                             if getattr(self.ctx, "remote", None) else "—")))
+        t.timeout.connect(lambda: self.clips_lbl.setText("Состояние: " + (getattr(self.ctx, "clips", None).status
+                                                                           if getattr(self.ctx, "clips", None) else "—")))
         t.start(1500)
         return w
+
+    def _clips_box(self):
+        """Клипы из игр: настройки записи и куда отправлять."""
+        g = QGroupBox("Клипы из игр (как ShadowPlay)")
+        gv = QVBoxLayout(g)
+        gv.addWidget(_label("Джарвис всё время держит в памяти последние секунды экрана и звука ПК. Нажал "
+                            f"<b>{self.cfg.get('hotkey_clip') or 'Ctrl+Alt+R'}</b> (или сказал «Джарвис, сохрани клип») — "
+                            "клип сохраняется в «Видео» → «Jarvis Clips» и сразу улетает в Winter Chat. "
+                            "Пишет видеокарта (NVENC/AMF), на FPS в игре почти не влияет. При первом включении "
+                            "Джарвис скачает ffmpeg (≈100–150 МБ).", "muted"))
+        en = QCheckBox("Включить клипы")
+        en.setChecked(bool(self.cfg.get("f_clips")))
+        en.toggled.connect(lambda on: self.cfg.set("f_clips", on))
+        gv.addWidget(en)
+        f = QFormLayout()
+        sec = QComboBox()
+        for s_ in (15, 30, 60, 120):
+            sec.addItem(f"{s_} секунд", s_)
+        sec.setCurrentIndex(max(0, sec.findData(int(self.cfg.get("clips_seconds") or 30))))
+        sec.currentIndexChanged.connect(lambda _i: self.cfg.set("clips_seconds", sec.currentData()))
+        f.addRow("Длина клипа", sec)
+        fps = QComboBox()
+        fps.addItem("60 кадров/с", 60)
+        fps.addItem("30 кадров/с (легче для ПК)", 30)
+        fps.setCurrentIndex(0 if int(self.cfg.get("clips_fps") or 60) >= 60 else 1)
+        fps.currentIndexChanged.connect(lambda _i: self.cfg.set("clips_fps", fps.currentData()))
+        f.addRow("Плавность", fps)
+        mon = QComboBox()
+        for i, scr in enumerate(QGuiApplication.screens()):
+            mon.addItem(f"Монитор {i + 1}: {scr.size().width()}×{scr.size().height()}", i)
+        mon.setCurrentIndex(max(0, mon.findData(int(self.cfg.get("clips_monitor") or 0))))
+        mon.currentIndexChanged.connect(lambda _i: self.cfg.set("clips_monitor", mon.currentData()))
+        f.addRow("Что писать", mon)
+        gv.addLayout(f)
+        au = QCheckBox("Со звуком ПК (игра, Discord, музыка)")
+        au.setChecked(bool(self.cfg.get("clips_audio", True)))
+        au.toggled.connect(lambda on: self.cfg.set("clips_audio", on))
+        gv.addWidget(au)
+        snd = QCheckBox("Сразу отправлять клип в Winter Chat")
+        snd.setChecked(bool(self.cfg.get("clips_send", True)))
+        snd.toggled.connect(lambda on: self.cfg.set("clips_send", on))
+        gv.addWidget(snd)
+        target = QLabel()
+
+        def show_target():
+            name = self.cfg.get("clips_chat_name") or ""
+            target.setText("Куда: " + (f"«{name}»" if self.cfg.get("clips_chat_id") else "личная группа «Джарвис» (видно только тебе)"))
+
+        def pick():
+            from PySide6.QtWidgets import QInputDialog
+            from ..winterchat import chat_targets, read_login
+            login = read_login()
+            if not login:
+                target.setText("Winter Chat на этом ПК не найден — войди в приложение Winter Chat")
+                return
+            try:
+                ts = chat_targets(*login[:3])
+            except Exception as e:  # noqa: BLE001
+                target.setText(f"Не получил список чатов: {e}")
+                return
+            names = ["Личная группа «Джарвис»"] + [("Группа " if t["group"] else "") + t["name"] for t in ts]
+            item, ok = QInputDialog.getItem(self, "Куда кидать клипы", "Чат:", names, 0, False)
+            if not ok:
+                return
+            i = names.index(item)
+            self.cfg.set("clips_chat_id", "" if i == 0 else ts[i - 1]["id"])
+            self.cfg.set("clips_chat_name", "" if i == 0 else ts[i - 1]["name"])
+            show_target()
+
+        show_target()
+        pb = QPushButton("Выбрать чат…")
+        pb.clicked.connect(pick)
+        op = QPushButton("Открыть папку клипов")
+
+        def open_dir():
+            from ..clips import clips_dir
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(clips_dir())))
+
+        op.clicked.connect(open_dir)
+        gv.addWidget(target)
+        gv.addLayout(_row(pb, op, "stretch"))
+        self.clips_lbl = _label("", "muted")
+        gv.addWidget(self.clips_lbl)
+        return g
 
     def _tab_scenarios(self):
         from ..scenarios import STEP_TYPES, clean
